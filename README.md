@@ -53,7 +53,7 @@ npm run dist        # installateur Windows (à lancer sous Windows, sinon voir l
 
 **Avancé.** Lots et dates de péremption (premier périmé, premier sorti, lots périmés bloqués), numéros de série et garanties, kits, droits de douane et frais d'approche à l'import, export comptable CSV équilibré (comptes paramétrables), étiquettes de prix avec code-barres Code 128.
 
-**Éditions.** Les modules s'activent à la carte : l'édition **Jana** (commerce de proximité) et l'édition **Bayan** (gestion intégrale) sont deux réglages du même logiciel (Paramètres → Édition).
+**Modules.** Un seul logiciel, avec toutes les options : chaque module (caisse, achats, lots, séries, kits, fidélité, étiquettes, réseau…) s'active ou se désactive dans Paramètres → Modules, selon l'activité du magasin.
 
 **Plusieurs caisses.** Un PC garde la base et partage sur le réseau local (Paramètres → Plusieurs caisses) ; les autres postes ouvrent l'adresse affichée dans un navigateur. Liste des postes connectés, expiration des sessions, limite d'essais de connexion. Le réseau local n'est pas chiffré : ne pas exposer ce port sur Internet.
 

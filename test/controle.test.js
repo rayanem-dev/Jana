@@ -125,15 +125,14 @@ test('prix minimum (coût + marge) : contrôle, article négociable et droit « 
   assert.doesNotThrow(() => vente(40, resp), 'prix négociable');
 });
 
-test('éditions : Jana et Bayan activent des modules différents', () => {
+test('modules : tout est actif par défaut, chaque module se désactive, réservé à l\'administrateur', () => {
   const { api, admin, user } = prepare();
-  assert.equal(api.modules_lire({}, admin).actifs.length, api.modules_lire({}, admin).tous.length, 'tout est actif par défaut');
-  const jana = api.modules_ecrire({ edition: 'jana' }, admin);
-  assert.equal(jana.edition, 'jana');
-  assert.equal(jana.actifs.includes('caisse'), true);
-  assert.equal(jana.actifs.includes('series'), false);
+  const m = api.modules_lire({}, admin);
+  assert.equal(m.actifs.length, m.tous.length);
+  const r = api.modules_ecrire({ modules: ['caisse', 'ventes', 'stock', 'lots', 'inconnu'] }, admin);
+  assert.deepEqual([...r.actifs].sort(), ['caisse', 'lots', 'stock', 'ventes'], 'les modules inconnus sont ignorés');
   assert.equal(api.modules_lire({}, user('v', 'ventes')).actifs.includes('lots'), true, 'visible par tous les profils connectés');
-  assert.equal(api.modules_ecrire({ edition: 'bayan' }, admin).actifs.includes('series'), true);
-  assert.throws(() => api.modules_ecrire({ edition: 'inconnue' }, admin), /inconnue/);
-  assert.throws(() => api.modules_ecrire({ edition: 'jana' }, user('v2', 'ventes')), /refusé/);
+  assert.equal(api.modules_lire({}, user('v', 'ventes')).actifs.includes('series'), false);
+  assert.equal(api.modules_ecrire({ modules: '*' }, admin).actifs.length, m.tous.length);
+  assert.throws(() => api.modules_ecrire({ modules: [] }, user('v2', 'ventes')), /refusé/);
 });

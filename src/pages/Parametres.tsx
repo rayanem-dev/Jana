@@ -6,7 +6,7 @@ import Promotions from './Promotions';
 
 type U = { id?: number; login: string; nom?: string; role: string; actif: number; mdp?: string };
 type Cloture = { annee: number; mois: number; domaine: string };
-type Mods = { edition: string; actifs: string[]; tous: string[]; editions: string[] };
+type Mods = { actifs: string[]; tous: string[] };
 const ROLES = ['admin', 'ventes', 'caissier', 'achats', 'tresorerie', 'stock'];
 const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures'];
 
@@ -26,7 +26,7 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
   const sauverParams = async () => { try { await appel('parametres_ecrire', p); setE(''); info('✓'); } catch (x) { setE(msg(x)); } };
   const changerMdp = async () => { try { await appel('users_changer_mdp', mdp); setMdp({ ancien: '', nouveau: '' }); setE(''); info('✓'); } catch (x) { setE(msg(x)); } };
 
-  const onglets = [{ cle: 'general', titre: t('onglet_general') }, ...(admin ? [{ cle: 'societe', titre: t('societe') }, { cle: 'calculs', titre: t('marges_defaut') }, { cle: 'caisse', titre: t('caisse_pos') }, { cle: 'utilisateurs', titre: t('utilisateurs') }, { cle: 'clotures', titre: t('clotures') }, { cle: 'edition', titre: t('edition') }, { cle: 'reseau', titre: t('reseau') }] : [])];
+  const onglets = [{ cle: 'general', titre: t('onglet_general') }, ...(admin ? [{ cle: 'societe', titre: t('societe') }, { cle: 'calculs', titre: t('marges_defaut') }, { cle: 'caisse', titre: t('caisse_pos') }, { cle: 'utilisateurs', titre: t('utilisateurs') }, { cle: 'clotures', titre: t('clotures') }, { cle: 'modules', titre: t('modules') }, { cle: 'reseau', titre: t('reseau') }] : [])];
   const barreSauver = <div className="pied" style={{ marginTop: 10 }}><button className="primaire" onClick={sauverParams}>{t('enregistrer')}</button></div>;
 
   return (
@@ -94,7 +94,7 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
       )}
       {admin && onglet === 'utilisateurs' && <Utilisateurs />}
       {admin && onglet === 'clotures' && <Clotures />}
-      {admin && onglet === 'edition' && <Edition onChange={onModules} />}
+      {admin && onglet === 'modules' && <Modules onChange={onModules} />}
       {admin && onglet === 'reseau' && <ReseauPostes />}
     </>
   );
@@ -171,24 +171,20 @@ function Clotures() {
   );
 }
 
-function Edition({ onChange }: { onChange: () => void }) {
+/** Chaque module peut être activé ou non : un seul logiciel, adapté à l'activité du magasin. */
+function Modules({ onChange }: { onChange: () => void }) {
   const t = useT();
   const [m, rech] = useCharge<Mods | null>(() => appel('modules_lire'), [], null);
   const [sel, setSel] = useState<string[] | null>(null);
   const [e, setE] = useState('');
   if (!m) return null;
   const actifs = sel ?? m.actifs;
-  const appliquer = async (arg: object) => { try { await appel('modules_ecrire', arg); setSel(null); setE(''); rech(); onChange(); } catch (x) { setE(msg(x)); } };
+  const sauver = async () => { try { await appel('modules_ecrire', { modules: sel }); setSel(null); setE(''); rech(); onChange(); } catch (x) { setE(msg(x)); } };
   return (
     <div className="graphe">
       <Erreur texte={e} />
-      <div className="grille" style={{ alignItems: 'end' }}>
-        <Champ label={t('edition')}><input readOnly value={m.edition} /></Champ>
-        {m.editions.map((ed) => <button key={ed} onClick={() => appliquer({ edition: ed })}>{t(`ed_${ed}`)}</button>)}
-      </div>
-      <h3 style={{ marginTop: 16 }}>{t('modules')}</h3>
       <div className="grille">{m.tous.map((x) => <Case key={x} label={t(`mod_${x}`)} valeur={actifs.includes(x)} onChange={(v) => setSel(v ? [...actifs, x] : actifs.filter((y) => y !== x))} />)}</div>
-      <div className="pied" style={{ marginTop: 10 }}><button className="primaire" disabled={!sel} onClick={() => appliquer({ modules: sel })}>{t('enregistrer')}</button></div>
+      <div className="pied" style={{ marginTop: 10 }}><button className="primaire" disabled={!sel} onClick={sauver}>{t('enregistrer')}</button></div>
     </div>
   );
 }

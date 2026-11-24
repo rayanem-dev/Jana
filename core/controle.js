@@ -1,5 +1,5 @@
 // Contrôle (lot 2) : clôtures de période, échéancier et relances, droits fins avec mot de passe superviseur,
-// modules activables (éditions Jana / Bayan).
+// modules activables (tout est actif par défaut).
 import { verifMdp } from './db.js';
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -8,11 +8,6 @@ const ecartJours = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`
 
 export const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures'];
 export const MODULES = ['ventes', 'achats', 'caisse', 'stock', 'tresorerie', 'fidelite', 'promotions', 'balance', 'echeancier', 'marges', 'lots', 'series', 'kits', 'import', 'compta', 'etiquettes', 'reseau'];
-export const EDITIONS = {
-  complet: '*',
-  bayan: '*',
-  jana: ['ventes', 'achats', 'caisse', 'stock', 'tresorerie', 'fidelite', 'promotions', 'balance', 'echeancier', 'marges', 'lots', 'etiquettes', 'reseau'],
-};
 
 export function creerControle(db, api, o) {
   const { autoriser, params, q, un, run, num, erreur, aujourdhui, ext } = o;
@@ -176,21 +171,17 @@ export function creerControle(db, api, o) {
     },
 
     // ---------- Modules activables ----------
+    /** Modules activés : tout est actif par défaut, chaque module peut être désactivé dans les paramètres. */
     modules_lire(_a, user) {
       autoriser(user, 'accueil');
       const p = params();
       const actifs = p.modules === '*' || !p.modules ? [...MODULES] : p.modules.split(',').map((x) => x.trim()).filter((x) => MODULES.includes(x));
-      return { edition: p.edition || 'complet', actifs, tous: MODULES, editions: Object.keys(EDITIONS) };
+      return { actifs, tous: MODULES };
     },
-    modules_ecrire({ edition, modules }, user) {
+    modules_ecrire({ modules }, user) {
       autoriser(user, 'parametres', true);
-      let valeur;
-      if (edition) {
-        if (!(edition in EDITIONS)) erreur('Édition inconnue');
-        valeur = EDITIONS[edition] === '*' ? '*' : EDITIONS[edition].join(',');
-      } else valeur = modules === '*' ? '*' : (modules || []).filter((m) => MODULES.includes(m)).join(',');
-      run('INSERT INTO parametres (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', 'modules', valeur);
-      run('INSERT INTO parametres (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', 'edition', edition || 'personnalise');
+      const liste = modules === '*' ? '*' : (modules || []).filter((m) => MODULES.includes(m)).join(',');
+      run('INSERT INTO parametres (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', 'modules', liste);
       return methodes.modules_lire({}, user);
     },
   };
