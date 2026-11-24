@@ -18,6 +18,7 @@ export function demarrerServeur({ api, port = 5174, host = '127.0.0.1', racine, 
     req.on('data', (c) => { s += c; if (s.length > 5e6) { req.destroy(); ko(new Error('Corps trop gros')); } });
     req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { ko(new Error('JSON invalide')); } });
   });
+  const listePostes = (moi = null) => [...sessions].map(([id, x]) => ({ id: id.slice(0, 8), login: x.user.login, nom: x.user.nom, role: x.user.role, poste: x.poste, ip: x.ip, debut: new Date(x.debut).toISOString(), derniere: new Date(x.derniere).toISOString(), moi: x === moi }));
   const nettoyer = () => { const t = Date.now(); for (const [k, s] of sessions) if (t - s.derniere > dureeSession) sessions.delete(k); };
   const bloque = (ip) => { const t = Date.now(); const l = (echecs.get(ip) || []).filter((x) => t - x < fenetreEssais); echecs.set(ip, l); return l.length >= essaisMax; };
 
@@ -46,7 +47,7 @@ export function demarrerServeur({ api, port = 5174, host = '127.0.0.1', racine, 
         s.derniere = Date.now();
         if (methode === 'postes_connectes') {
           if (s.user.role !== 'admin') return envoyer(400, { erreur: 'Accès refusé' });
-          return envoyer(200, { ok: [...sessions].map(([id, x]) => ({ id: id.slice(0, 8), login: x.user.login, nom: x.user.nom, role: x.user.role, poste: x.poste, ip: x.ip, debut: new Date(x.debut).toISOString(), derniere: new Date(x.derniere).toISOString(), moi: x === s })) });
+          return envoyer(200, { ok: listePostes(s) });
         }
         if (methode === 'deconnecter_poste') {
           if (s.user.role !== 'admin') return envoyer(400, { erreur: 'Accès refusé' });
@@ -69,7 +70,7 @@ export function demarrerServeur({ api, port = 5174, host = '127.0.0.1', racine, 
     serveur.once('error', ko);
     serveur.listen(port, host, () => {
       const p = serveur.address().port;
-      ok({ port: p, host, sessions: () => sessions.size, fermer: () => new Promise((f) => { serveur.closeAllConnections?.(); serveur.close(() => f()); }) });
+      ok({ port: p, host, sessions: () => sessions.size, postes: () => listePostes(), fermer: () => new Promise((f) => { serveur.closeAllConnections?.(); serveur.close(() => f()); }) });
     });
   });
 }

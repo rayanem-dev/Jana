@@ -42,6 +42,7 @@ ipcMain.handle('sauvegarder', async () => {
 const adressesLocales = () => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
 const etatReseau = () => (reseau ? { actif: true, port: reseau.port, urls: adressesLocales().map((a) => `http://${a}:${reseau.port}`) } : { actif: false, port: 0, urls: [] });
 ipcMain.handle('reseau_etat', () => etatReseau());
+ipcMain.handle('reseau_postes', () => (utilisateur?.role === 'admin' && reseau ? reseau.postes() : []));
 ipcMain.handle('reseau_demarrer', async (_e, port) => {
   if (!utilisateur || utilisateur.role !== 'admin') return { erreur: 'Accès refusé' };
   if (reseau) return etatReseau();

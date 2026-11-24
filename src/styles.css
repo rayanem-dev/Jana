@@ -1,10 +1,10 @@
 :root {
   --fond: #f4f6f9; --carte: #fff; --texte: #1c2733; --doux: #5d6b7a; --bord: #dde3ea;
-  --accent: #1f6feb; --accent-t: #fff; --ok: #1a7f4b; --alerte: #b42318; --survol: #eef3fb; --lateral: #14233a; --lateral-t: #cfd9e6;
+  --accent: #0f766e; --accent-t: #fff; --ok: #1a7f4b; --alerte: #b42318; --survol: #eef3fb; --lateral: #14233a; --lateral-t: #cfd9e6;
 }
 [data-theme='sombre'] {
   --fond: #0f1620; --carte: #18222f; --texte: #e6edf5; --doux: #93a3b5; --bord: #2a3748;
-  --accent: #4c8dff; --accent-t: #fff; --ok: #3fb97c; --alerte: #ff7b72; --survol: #1f2c3d; --lateral: #0a1019; --lateral-t: #b6c4d4;
+  --accent: #2dd4bf; --accent-t: #04201d; --ok: #3fb97c; --alerte: #ff7b72; --survol: #1f2c3d; --lateral: #0a1019; --lateral-t: #b6c4d4;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -23,14 +23,14 @@ button.icone { border: 0; background: transparent; padding: 4px 8px; font-size: 
 
 .connexion { min-height: 100%; display: grid; place-items: center; padding: 16px; }
 .connexion form { width: min(360px, 100%); background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 28px; display: grid; gap: 14px; }
-.connexion h1 { margin: 0; font-size: 22px; text-align: center; }
+
 
 .appli { display: grid; grid-template-columns: 220px 1fr; height: 100%; }
 .lateral { background: var(--lateral); color: var(--lateral-t); display: flex; flex-direction: column; padding: 14px 10px; gap: 2px; overflow: auto; }
-.lateral .logo { font-weight: 700; font-size: 16px; color: #fff; padding: 6px 10px 14px; }
+.lateral .logo { padding: 6px 10px 14px; }
 .lateral button { background: transparent; border: 0; color: inherit; text-align: start; padding: 9px 12px; border-radius: 6px; }
 .lateral button:hover { background: rgba(255,255,255,.08); }
-.lateral button.actif { background: var(--accent); color: #fff; }
+.lateral button.actif { background: var(--accent); color: var(--accent-t); }
 .lateral .espace { flex: 1; }
 .lateral .utilisateur { font-size: 12px; padding: 8px 12px; opacity: .8; }
 .principal { overflow: auto; padding: 20px 24px; min-width: 0; }
@@ -172,3 +172,26 @@ button.gros { min-height: 52px; font-size: 16px; padding: 10px 18px; }
 .impression.modele2 table th, .impression.modele2 table td { padding: 2px 6px; }
 .impression.modele3 .signatures { display: flex; justify-content: space-between; margin-top: 40px; }
 .impression.modele3 .signatures div { width: 40%; border-top: 1px solid #000; text-align: center; padding-top: 6px; }
+
+/* Étiquettes de prix (impression) */
+.impression.etiquettes { display: none; }
+@media print {
+  .impression.etiquettes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
+  .etiquette-prix { border: 1px dashed #888; padding: 2mm; height: 32mm; display: grid; grid-template-rows: auto auto 1fr auto; text-align: center; page-break-inside: avoid; overflow: hidden; }
+  .etiquette-prix .nom { font-size: 9px; font-weight: 600; max-height: 2.6em; overflow: hidden; }
+  .etiquette-prix .prix { font-size: 16px; font-weight: 800; }
+  .etiquette-prix svg { width: 100%; height: 9mm; align-self: center; }
+  .etiquette-prix .code { font: 8px monospace; }
+}
+
+/* Marque Jana */
+.marque { display: flex; align-items: center; gap: 10px; color: #fff; }
+.marque img { border-radius: 22%; }
+.marque strong { display: block; font-size: 18px; line-height: 1.1; }
+.marque span { display: block; font-size: 15px; opacity: .85; }
+.marque.grand { flex-direction: column; text-align: center; color: var(--texte); gap: 6px; }
+.marque.grand strong { font-size: 30px; }
+.marque.grand span { font-size: 24px; }
+.slogan { margin: 0; text-align: center; color: var(--doux); font-size: 13px; }
+.connexion form { gap: 12px; }
+.large.champ { grid-column: 1 / -1; }

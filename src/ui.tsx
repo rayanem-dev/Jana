@@ -34,7 +34,7 @@ export function Erreur({ texte }: { texte: string }) {
 
 export type Col<T> = { titre: string; rendu: (l: T) => ReactNode; num?: boolean; cle?: string };
 
-export function Table<T extends { id?: number }>({ cols, lignes, onClick, vide }: { cols: Col<T>[]; lignes: T[]; onClick?: (l: T) => void; vide?: string }) {
+export function Table<T extends { id?: number | string }>({ cols, lignes, onClick, vide }: { cols: Col<T>[]; lignes: T[]; onClick?: (l: T) => void; vide?: string }) {
   const t = useT();
   return (
     <div className="tableau-wrap">

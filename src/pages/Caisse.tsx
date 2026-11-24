@@ -1,24 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
-import { Erreur, Modal, fmt, msg, qfmt, useCharge } from '../ui';
+import { Erreur, Modal, fmt, msg, qfmt, useCharge, useModule } from '../ui';
 
-type Art = { id: number; code: string; designation_fr: string; designation_ar?: string; famille_id: number | null; unite: string; prix_ht: number; tva_taux: number; stock: number };
-type Panier = { article_id: number; qte: number; prix_ht?: number };
-type LCalc = { article_id: number; article_code: string; designation: string; designation_ar?: string; qte: number; prix_ht: number; prix_ref: number; remise_pct: number; tva_taux: number; offert: boolean };
-type Calc = { lignes: LCalc[]; total_ht: number; total_remise: number; total_tva: number; net_a_payer: number; exonere: boolean; points_gagnes: number; points_solde: number; client: string };
+type Art = { id: number; code: string; designation_fr: string; designation_ar?: string; famille_id: number | null; unite: string; prix_ht: number; tva_taux: number; stock: number; suivi_serie?: number; qte_defaut?: number };
+type Panier = { article_id: number; qte: number; prix_ht?: number; series?: string; manuel?: { designation: string; prix_ttc: number; tva_taux: number } };
+type LCalc = { article_id: number; article_code: string; designation: string; designation_ar?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; offert: boolean };
+type Bon = { id: number; montant: number; points: number; date_fin: string | null };
+type Calc = { lignes: LCalc[]; total_ht: number; total_remise: number; total_tva: number; net_a_payer: number; exonere: boolean; points_gagnes: number; points_solde: number; client: string; bons: Bon[] };
 type Tiers = { id: number; code: string; nom_fr: string; points?: number };
 type Bilan = { id: number; caissier: string; compte: string; ouvert_le: string; clos_le?: string; fond: number; tickets: number; annulations: number; ca_ttc: number; par_mode: Record<string, number>; especes_attendues: number; especes_comptees?: number; ecart?: number; ouverte: boolean };
 type Paiement = { mode: 'E' | 'C' | 'V' | 'B'; montant: number };
-type Recu = { document: any; rendu: number; credit: number; points_gagnes: number; points_solde: number };
+type Recu = { document: any; rendu: number; credit: number; points_gagnes: number; points_solde: number; bons_crees: { montant: number }[]; remboursement?: number };
+type Echange = { ticket: any; retours: { article_id: number; qte: number }[]; credit: number };
+type Sup = { login: string; mdp: string };
 type Pub = Record<string, string>;
 
 const ttcLigne = (l: LCalc, exo: boolean) => l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 + (exo ? 0 : l.tva_taux) / 100);
 const MODES: Record<string, string> = { E: 'especes', C: 'cheque', V: 'virement', B: 'carte' };
+const REFUS = /réservé|non autorisée|supérieure au maximum/;
+
+/** Demande le mot de passe d'un responsable quand l'action dépasse les droits du caissier, puis relance l'action. */
+const SupCtx = createContext<<T>(f: (sup?: Sup) => Promise<T>) => Promise<T>>(async (f) => f());
+const useSup = () => useContext(SupCtx);
 
 export default function Caisse({ role }: { role: string }) {
-  const t = useT();
   const [session, rechSession] = useCharge<Bilan | null>(() => appel('pos_session'), [], null);
   const [chargee, setChargee] = useState(false);
   useEffect(() => { setChargee(true); }, [session]);
@@ -53,8 +60,10 @@ function Ouverture({ onOuverte }: { onOuverte: () => void }) {
 function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; role: string; onChange: () => void }) {
   const t = useT();
   const { langue } = useLangue();
+  const fidelite = useModule('fidelite');
   const peutModifierPrix = role === 'admin' || pub.pos_modif_prix === '1';
   const peutAnnuler = role === 'admin' || role === 'ventes';
+  const manuelOk = role === 'admin' || pub.pos_manuel !== '0';
   const [panier, setPanier] = useState<Panier[]>([]);
   const [client, setClient] = useState<Tiers | null>(null);
   const [remise, setRemise] = useState(0);
@@ -63,10 +72,12 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const [terme, setTerme] = useState('');
   const [famille, setFamille] = useState<number | ''>('');
   const [editRacc, setEditRacc] = useState(false);
-  const [dlg, setDlg] = useState<'paiement' | 'clients' | 'attente' | 'tickets' | 'cloture' | 'remise' | 'prix' | 'bilan' | null>(null);
+  const [dlg, setDlg] = useState<'paiement' | 'clients' | 'attente' | 'tickets' | 'cloture' | 'remise' | 'prix' | 'bilan' | 'manuel' | 'echange' | null>(null);
   const [prixLigne, setPrixLigne] = useState<number | null>(null);
   const [recu, setRecu] = useState<Recu | null>(null);
+  const [echange, setEchange] = useState<Echange | null>(null);
   const [aImprimer, setAImprimer] = useState<any>(null);
+  const [supDemande, setSupDemande] = useState<{ ok: (s: Sup | null) => void } | null>(null);
   const champRecherche = useRef<HTMLInputElement>(null);
   const refocus = () => setTimeout(() => champRecherche.current?.focus(), 30);
 
@@ -75,7 +86,17 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const [raccs, rechRaccs] = useCharge<{ id: number; texte: string; article_id: number }[]>(() => appel('pos_raccourcis_liste'), [], []);
   const [attentes, rechAttentes] = useCharge<any[]>(() => appel('pos_attente_liste'), [], []);
 
-  // Recalcul du ticket (promotions, totaux, points) par le noyau à chaque changement.
+  const avecSup = useCallback(async <T,>(f: (sup?: Sup) => Promise<T>): Promise<T> => {
+    try { return await f(); } catch (x) {
+      if (!REFUS.test(msg(x))) throw x;
+      const s = await new Promise<Sup | null>((ok) => setSupDemande({ ok }));
+      setSupDemande(null);
+      if (!s) throw x;
+      return f(s);
+    }
+  }, []);
+
+  // Recalcul du ticket (promotions, totaux, points, bons) par le noyau à chaque changement.
   useEffect(() => {
     if (!panier.length) { setCalc(null); return; }
     let vivant = true;
@@ -85,25 +106,31 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
     return () => { vivant = false; };
   }, [panier, client, remise]);
 
-  const ajouter = useCallback((a: { id: number }, qte = 1) => {
-    setPanier((p) => {
-      const i = p.findIndex((l) => l.article_id === a.id && l.prix_ht === undefined);
-      return i >= 0 ? p.map((l, j) => (j === i ? { ...l, qte: l.qte + qte } : l)) : [...p, { article_id: a.id, qte }];
-    });
+  const ajouter = useCallback((a: Art, qte = 1) => {
+    if (a.suivi_serie) {
+      const s = prompt(t('series'));
+      if (!s) return;
+      setPanier((p) => [...p, { article_id: a.id, qte: 1, series: s }]);
+    } else {
+      setPanier((p) => {
+        const i = p.findIndex((l) => l.article_id === a.id && l.prix_ht === undefined && !l.manuel);
+        return i >= 0 ? p.map((l, j) => (j === i ? { ...l, qte: l.qte + qte } : l)) : [...p, { article_id: a.id, qte }];
+      });
+    }
     refocus();
-  }, []);
+  }, [t]);
 
   const rechercher = async () => {
     const v = terme.trim();
     if (!v) return;
     try {
       const r = await appel<Art[]>('pos_rechercher', { terme: v, tiers_id: client?.id });
-      if (r.length === 1) { ajouter(r[0]); setTerme(''); } else if (!r.length) setErreur(`${v} : ${t('aucun')}`);
+      if (r.length === 1) { ajouter(r[0], r[0].qte_defaut || 1); setTerme(''); } else if (!r.length) setErreur(`${v} : ${t('aucun')}`);
     } catch (x) { setErreur(msg(x)); }
   };
 
   const total = calc?.net_a_payer ?? 0;
-  const nouvelleVente = () => { setPanier([]); setClient(null); setRemise(0); setCalc(null); setRecu(null); setErreur(''); onChange(); rechAttentes(); refocus(); };
+  const nouvelleVente = () => { setPanier([]); setClient(null); setRemise(0); setCalc(null); setRecu(null); setEchange(null); setErreur(''); onChange(); rechAttentes(); refocus(); };
   const vider = () => { if (panier.length && !confirm(t('vider') + ' ?')) return; nouvelleVente(); };
 
   const mettreEnAttente = async () => {
@@ -114,19 +141,18 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const reprendre = async (id: number) => {
     if (panier.length) { setErreur('Terminez ou mettez en attente la vente en cours'); return; }
     try {
-      const v = await appel<{ lignes: Panier[]; tiers_id: number | null; remise_pct: number }>('pos_attente_reprendre', { id });
+      const v = await appel<{ lignes: any[]; tiers_id: number | null; remise_pct: number }>('pos_attente_reprendre', { id });
       setRemise(v.remise_pct || 0);
-      setPanier(v.lignes.map((l: any) => ({ article_id: l.article_id, qte: l.qte, prix_ht: l.prix_ht }))); setClient(null); setDlg(null); rechAttentes();
+      setPanier(v.lignes.map((l) => ({ article_id: l.article_id, qte: l.qte, prix_ht: l.prix_ht, series: l.series, manuel: l.manuel }))); setClient(null); setDlg(null); rechAttentes();
       if (v.tiers_id) { const c = (await appel<Tiers[]>('tiers_liste', { type: 'C' })).find((x) => x.id === v.tiers_id); if (c) setClient(c); }
     } catch (x) { setErreur(msg(x)); }
   };
   const imprimer = async (doc: any) => { setAImprimer(doc); setTimeout(() => (window.gc ? window.gc.imprimer() : window.print()), 150); };
 
-  // Raccourcis clavier : F2 = payer, F4 = attente.
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if (dlg || recu) return;
-      if (e.key === 'F2' && panier.length && calc) { e.preventDefault(); setDlg('paiement'); }
+      if (dlg || recu || supDemande) return;
+      if (e.key === 'F2' && (calc || echange)) { e.preventDefault(); setDlg('paiement'); }
       if (e.key === 'F4') { e.preventDefault(); mettreEnAttente(); }
     };
     window.addEventListener('keydown', f);
@@ -136,7 +162,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const familleNom = (id: number | null) => familles.find((f) => f.id === id)?.nom_fr;
   const nomArt = (a: Art) => (langue === 'ar' && a.designation_ar ? a.designation_ar : a.designation_fr);
   const ttcArt = (a: Art) => a.prix_ht * (1 + (calc?.exonere ? 0 : a.tva_taux) / 100);
-  const parId = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
+  void useMemo;
 
   const ajouterRaccourci = async (a: Art) => {
     const texte = prompt(t('raccourcis'), a.designation_fr.slice(0, 15));
@@ -144,126 +170,204 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
     try { await appel('pos_raccourcis_enregistrer', { texte, article_id: a.id, indice: raccs.length }); rechRaccs(); } catch (x) { setErreur(msg(x)); }
   };
 
+  let k = -1; // les lignes non offertes du calcul suivent l'ordre du panier
+  const creditEchange = echange?.credit ?? 0;
+  const aPayer = Math.max(0, total - creditEchange);
+
   return (
-    <div className="caisse">
-      <header className="caisse-barre">
-        <strong>{t('caisse_pos')}</strong>
-        <span>{session.caissier} · {t('tickets')} : {session.tickets} · {t('ca')} : {fmt(session.ca_ttc)}</span>
-        <div className="fin">
-          <button onClick={() => setDlg('tickets')}>{t('tickets_recents')}</button>
-          <button onClick={() => setDlg('bilan')}>{t('bilan')}</button>
-          <button className="danger" onClick={() => setDlg('cloture')}>{t('cloturer')}</button>
-        </div>
-      </header>
-
-      <section className="caisse-ticket" aria-label={t('ticket_caisse')}>
-        <button className="client-btn" onClick={() => setDlg('clients')}>{t('client')} : <strong>{client?.nom_fr ?? t('comptoir')}</strong>{client && (client.points ?? 0) > 0 ? ` · ${client.points} ${t('points')}` : ''}</button>
-        <div className="ticket-lignes">
-          {!calc && <div className="vide-ticket">{t('scanner')}</div>}
-          {calc?.lignes.map((l, i) => {
-            const idx = panier.findIndex((p) => p.article_id === l.article_id);
-            return (
-              <div className={`ticket-ligne${l.offert ? ' offert' : ''}`} key={`${l.article_id}-${i}-${l.offert}`}>
-                <div className="nom">{langue === 'ar' && l.designation_ar ? l.designation_ar : l.designation}
-                  <small>{l.offert ? t('offert') : `${fmt(l.prix_ht * (1 + (calc.exonere ? 0 : l.tva_taux) / 100))}${l.remise_pct ? ` −${l.remise_pct}%` : ''}`}</small></div>
-                {l.offert ? <div className="qte-fixe">× {qfmt(l.qte)}</div> : (
-                  <div className="qte">
-                    <button aria-label="−" onClick={() => setPanier((p) => p.flatMap((x, j) => (j === idx ? (x.qte > 1 ? [{ ...x, qte: x.qte - 1 }] : []) : [x])))}>−</button>
-                    <button className="valeur" onClick={() => { const v = prompt(t('qte'), String(l.qte)); if (v && Number(v) > 0) setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: Number(v) } : x))); }}>{qfmt(l.qte)}</button>
-                    <button aria-label="+" onClick={() => setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: x.qte + 1 } : x)))}>+</button>
-                  </div>
-                )}
-                <div className="montant">{fmt(ttcLigne(l, calc.exonere))}</div>
-                {!l.offert && <div className="actions">
-                  {peutModifierPrix && <button className="icone" aria-label={t('prix_modifie')} onClick={() => { setPrixLigne(idx); setDlg('prix'); }}>✎</button>}
-                  <button className="icone" aria-label={t('supprimer')} onClick={() => setPanier((p) => p.filter((_, j) => j !== idx))}>✕</button>
-                </div>}
-              </div>
-            );
-          })}
-        </div>
-        <Erreur texte={erreur} />
-        <div className="ticket-total">
-          {calc && calc.total_remise > 0 && <div className="sous"><span>{t('remise')}</span><span>−{fmt(calc.total_remise)}</span></div>}
-          <div className="grand"><span>{t('total_ttc')}</span><span>{fmt(total)}</span></div>
-          {calc && calc.points_gagnes > 0 && <div className="sous"><span>{t('points_gagnes')}</span><span>+{calc.points_gagnes}</span></div>}
-        </div>
-        <div className="ticket-actions">
-          <button onClick={mettreEnAttente} disabled={!panier.length}>{t('attente')}</button>
-          <button onClick={() => setDlg('attente')}>{t('reprendre')}{attentes.length ? ` (${attentes.length})` : ''}</button>
-          <button onClick={() => setDlg('remise')} disabled={!panier.length}>{t('remise')}{remise ? ` ${remise}%` : ''}</button>
-          <button className="danger" onClick={vider} disabled={!panier.length}>{t('vider')}</button>
-          <button className="primaire payer" onClick={() => setDlg('paiement')} disabled={!calc}>{t('payer')} <small>F2</small></button>
-        </div>
-      </section>
-
-      <section className="caisse-catalogue">
-        <div className="recherche-pos">
-          <input ref={champRecherche} autoFocus value={terme} placeholder={t('scanner')} aria-label={t('rechercher')} onChange={(ev) => setTerme(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && rechercher()} />
-          <button onClick={rechercher}>↵</button>
-        </div>
-        <div className="raccourcis">
-          {raccs.map((r) => (
-            <button key={r.id} className="raccourci" onClick={() => (editRacc ? appel('pos_raccourcis_supprimer', { id: r.id }).then(rechRaccs) : ajouter({ id: r.article_id }))}>{r.texte}{editRacc ? ' ✕' : ''}</button>
-          ))}
-          <button className={`raccourci edition${editRacc ? ' actif' : ''}`} onClick={() => setEditRacc(!editRacc)} title={t('editer_raccourcis')}>{editRacc ? '✓' : '★'}</button>
-        </div>
-        <div className="onglets">
-          <button className={famille === '' ? 'actif' : ''} onClick={() => setFamille('')}>{t('tous')}</button>
-          {familles.map((f) => <button key={f.id} className={famille === f.id ? 'actif' : ''} onClick={() => setFamille(f.id)}>{f.nom_fr}</button>)}
-        </div>
-        <div className="grille-articles">
-          {articles.map((a) => (
-            <button key={a.id} className={`carte-article${a.stock <= 0 ? ' rupture' : ''}`} onClick={() => (editRacc ? ajouterRaccourci(a) : ajouter(a))}>
-              <span className="nom">{nomArt(a)}</span>
-              <span className="prix">{fmt(ttcArt(a))}</span>
-              <small>{t('stock_court')} {qfmt(a.stock)}{familleNom(a.famille_id) ? ` · ${familleNom(a.famille_id)}` : ''}</small>
-            </button>
-          ))}
-          {!articles.length && <div className="vide-ticket">{t('aucun')}</div>}
-        </div>
-      </section>
-
-      {dlg === 'clients' && <ChoixClient onClose={() => setDlg(null)} onChoix={(c) => { setClient(c); setDlg(null); refocus(); }} />}
-      {dlg === 'attente' && (
-        <Modal titre={t('reprendre')} onClose={() => setDlg(null)}>
-          {!attentes.length && <div className="vide-ticket">{t('aucun')}</div>}
-          {attentes.map((v) => (
-            <div className="ligne-liste" key={v.id}>
-              <button className="gros" onClick={() => reprendre(v.id)}>{v.repere || `#${v.id}`} — {v.nb} · {v.cree_le.slice(11, 16)}</button>
-              <button className="danger" onClick={async () => { await appel('pos_attente_supprimer', { id: v.id }); rechAttentes(); }}>{t('supprimer')}</button>
-            </div>
-          ))}
-        </Modal>
-      )}
-      {dlg === 'remise' && <Pave titre={`${t('remise')} %`} initial={remise || ''} onClose={() => setDlg(null)} onOk={(v) => { setRemise(Math.min(100, Math.max(0, v))); setDlg(null); }} />}
-      {dlg === 'prix' && prixLigne !== null && calc && (() => {
-        const l = calc.lignes.find((x) => x.article_id === panier[prixLigne]?.article_id && !x.offert)!;
-        const k = 1 + (calc.exonere ? 0 : l.tva_taux) / 100;
-        return <Pave titre={`${t('prix_modifie')} — ${l.designation}`} initial={Number((l.prix_ht * k).toFixed(2))} onClose={() => setDlg(null)} onOk={(v) => { setPanier((p) => p.map((x, j) => (j === prixLigne ? { ...x, prix_ht: v / k } : x))); setDlg(null); }} />;
-      })()}
-      {dlg === 'paiement' && calc && !recu && (
-        <Paiement total={total} calc={calc} client={client} peutCredit={!!client} onClose={() => setDlg(null)}
-          onValider={async (paiements, points) => {
-            const r = await appel<Recu>('pos_valider_ticket', { lignes: panier, tiers_id: client?.id, remise_pct: remise, paiements, points_utilises: points });
-            setRecu(r); setDlg(null);
-          }} />
-      )}
-      {recu && (
-        <Modal titre={recu.document.ref} onClose={nouvelleVente}>
-          <div className="succes">
-            <div className="rendu-label">{t('rendu')}</div><div className="rendu-valeur">{fmt(recu.rendu)}</div>
-            {recu.credit > 0 && <div className="erreur">{t('reste_a_payer')} : {fmt(recu.credit)}</div>}
-            {recu.points_gagnes > 0 && <div>{t('points_gagnes')} : <strong>+{recu.points_gagnes}</strong> ({recu.points_solde})</div>}
+    <SupCtx.Provider value={avecSup}>
+      <div className="caisse">
+        <header className="caisse-barre">
+          <strong>{t('caisse_pos')}</strong>
+          <span>{session.caissier} · {t('tickets')} : {session.tickets} · {t('ca')} : {fmt(session.ca_ttc)}</span>
+          <div className="fin">
+            <button onClick={() => setDlg('echange')}>{t('echange')}</button>
+            <button onClick={() => setDlg('tickets')}>{t('tickets_recents')}</button>
+            <button onClick={() => setDlg('bilan')}>{t('bilan')}</button>
+            <button className="danger" onClick={() => setDlg('cloture')}>{t('cloturer')}</button>
           </div>
-          <div className="pied"><button className="gros" onClick={() => imprimer({ ...recu.document, rendu: recu.rendu })}>{t('imprimer')}</button><button className="primaire gros" onClick={nouvelleVente} autoFocus>{t('nouvelle_vente')}</button></div>
-        </Modal>
+        </header>
+
+        <section className="caisse-ticket" aria-label={t('ticket_caisse')}>
+          <button className="client-btn" onClick={() => setDlg('clients')}>{t('client')} : <strong>{client?.nom_fr ?? t('comptoir')}</strong>{client && (client.points ?? 0) > 0 ? ` · ${client.points} ${t('points')}` : ''}</button>
+          {echange && <div className="erreur" role="status">{t('echange')} : {echange.ticket.ref} — {echange.retours.length} · −{fmt(echange.credit)} <button className="icone" onClick={() => setEchange(null)} aria-label={t('annuler')}>✕</button></div>}
+          <div className="ticket-lignes">
+            {!calc && <div className="vide-ticket">{t('scanner')}</div>}
+            {calc?.lignes.map((l, i) => {
+              if (!l.offert) k++;
+              const idx = k;
+              return (
+                <div className={`ticket-ligne${l.offert ? ' offert' : ''}`} key={`${i}-${l.article_id}-${l.offert}`}>
+                  <div className="nom">{langue === 'ar' && l.designation_ar ? l.designation_ar : l.designation}
+                    <small>{l.offert ? t('offert') : `${fmt(l.prix_ht * (1 + (calc.exonere ? 0 : l.tva_taux) / 100))}${l.remise_pct ? ` −${l.remise_pct}%` : ''}${panier[idx]?.series ? ` · ${panier[idx].series}` : ''}`}</small></div>
+                  {l.offert ? <div className="qte-fixe">× {qfmt(l.qte)}</div> : (
+                    <div className="qte">
+                      <button aria-label="−" onClick={() => setPanier((p) => p.flatMap((x, j) => (j === idx ? (x.qte > 1 ? [{ ...x, qte: x.qte - 1 }] : []) : [x])))}>−</button>
+                      <button className="valeur" onClick={() => { const v = prompt(t('qte'), String(l.qte)); if (v && Number(v) > 0) setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: Number(v) } : x))); }}>{qfmt(l.qte)}</button>
+                      <button aria-label="+" onClick={() => setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: x.qte + 1 } : x)))}>+</button>
+                    </div>
+                  )}
+                  <div className="montant">{fmt(ttcLigne(l, calc.exonere))}</div>
+                  {!l.offert && <div className="actions">
+                    {peutModifierPrix && !panier[idx]?.manuel && <button className="icone" aria-label={t('prix_modifie')} onClick={() => { setPrixLigne(idx); setDlg('prix'); }}>✎</button>}
+                    <button className="icone" aria-label={t('supprimer')} onClick={() => setPanier((p) => p.filter((_, j) => j !== idx))}>✕</button>
+                  </div>}
+                </div>
+              );
+            })}
+          </div>
+          <Erreur texte={erreur} />
+          <div className="ticket-total">
+            {calc && calc.total_remise > 0 && <div className="sous"><span>{t('remise')}</span><span>−{fmt(calc.total_remise)}</span></div>}
+            {creditEchange > 0 && <div className="sous"><span>{t('echange')}</span><span>−{fmt(creditEchange)}</span></div>}
+            <div className="grand"><span>{t('total_ttc')}</span><span>{fmt(aPayer)}</span></div>
+            {fidelite && calc && calc.points_gagnes > 0 && <div className="sous"><span>{t('points_gagnes')}</span><span>+{calc.points_gagnes}</span></div>}
+          </div>
+          <div className="ticket-actions">
+            <button onClick={mettreEnAttente} disabled={!panier.length}>{t('attente')}</button>
+            <button onClick={() => setDlg('attente')}>{t('reprendre')}{attentes.length ? ` (${attentes.length})` : ''}</button>
+            <button onClick={() => setDlg('remise')} disabled={!panier.length}>{t('remise')}{remise ? ` ${remise}%` : ''}</button>
+            <button className="danger" onClick={vider} disabled={!panier.length && !echange}>{t('vider')}</button>
+            {manuelOk && <button onClick={() => setDlg('manuel')}>{t('manuel')}</button>}
+            <button className="primaire payer" onClick={() => setDlg('paiement')} disabled={!calc && !echange}>{echange && !calc ? t('valider') : t('payer')} <small>F2</small></button>
+          </div>
+        </section>
+
+        <section className="caisse-catalogue">
+          <div className="recherche-pos">
+            <input ref={champRecherche} autoFocus value={terme} placeholder={t('scanner')} aria-label={t('rechercher')} onChange={(ev) => setTerme(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && rechercher()} />
+            <button onClick={rechercher}>↵</button>
+          </div>
+          <div className="raccourcis">
+            {raccs.map((r) => (
+              <button key={r.id} className="raccourci" onClick={() => (editRacc ? appel('pos_raccourcis_supprimer', { id: r.id }).then(rechRaccs) : ajouter({ id: r.article_id } as Art))}>{r.texte}{editRacc ? ' ✕' : ''}</button>
+            ))}
+            <button className={`raccourci edition${editRacc ? ' actif' : ''}`} onClick={() => setEditRacc(!editRacc)} title={t('editer_raccourcis')}>{editRacc ? '✓' : '★'}</button>
+          </div>
+          <div className="onglets">
+            <button className={famille === '' ? 'actif' : ''} onClick={() => setFamille('')}>{t('tous')}</button>
+            {familles.map((f) => <button key={f.id} className={famille === f.id ? 'actif' : ''} onClick={() => setFamille(f.id)}>{f.nom_fr}</button>)}
+          </div>
+          <div className="grille-articles">
+            {articles.map((a) => (
+              <button key={a.id} className={`carte-article${a.stock <= 0 ? ' rupture' : ''}`} onClick={() => (editRacc ? ajouterRaccourci(a) : ajouter(a))}>
+                <span className="nom">{nomArt(a)}</span>
+                <span className="prix">{fmt(ttcArt(a))}</span>
+                <small>{t('stock_court')} {qfmt(a.stock)}{familleNom(a.famille_id) ? ` · ${familleNom(a.famille_id)}` : ''}</small>
+              </button>
+            ))}
+            {!articles.length && <div className="vide-ticket">{t('aucun')}</div>}
+          </div>
+        </section>
+
+        {dlg === 'clients' && <ChoixClient onClose={() => setDlg(null)} onChoix={(c) => { setClient(c); setDlg(null); refocus(); }} />}
+        {dlg === 'attente' && (
+          <Modal titre={t('reprendre')} onClose={() => setDlg(null)}>
+            {!attentes.length && <div className="vide-ticket">{t('aucun')}</div>}
+            {attentes.map((v) => (
+              <div className="ligne-liste" key={v.id}>
+                <button className="gros" onClick={() => reprendre(v.id)}>{v.repere || `#${v.id}`} — {v.nb} · {v.cree_le.slice(11, 16)}</button>
+                <button className="danger" onClick={async () => { await appel('pos_attente_supprimer', { id: v.id }); rechAttentes(); }}>{t('supprimer')}</button>
+              </div>
+            ))}
+          </Modal>
+        )}
+        {dlg === 'remise' && <Pave titre={`${t('remise')} %`} initial={remise || ''} onClose={() => setDlg(null)} onOk={(v) => { setRemise(Math.min(100, Math.max(0, v))); setDlg(null); }} />}
+        {dlg === 'prix' && prixLigne !== null && calc && (() => {
+          const l = calc.lignes.filter((x) => !x.offert)[prixLigne];
+          const kf = 1 + (calc.exonere ? 0 : l.tva_taux) / 100;
+          return <Pave titre={`${t('prix_modifie')} — ${l.designation}`} initial={Number((l.prix_ht * kf).toFixed(2))} onClose={() => setDlg(null)} onOk={(v) => { setPanier((p) => p.map((x, j) => (j === prixLigne ? { ...x, prix_ht: v / kf } : x))); setDlg(null); }} />;
+        })()}
+        {dlg === 'manuel' && <Manuel onClose={() => setDlg(null)} onOk={(m, qte) => { setPanier((p) => [...p, { article_id: 0, qte, manuel: m }]); setDlg(null); refocus(); }} />}
+        {dlg === 'echange' && <ChoixEchange onClose={() => setDlg(null)} onChoix={(ech) => { setEchange(ech); setDlg(null); refocus(); }} />}
+        {dlg === 'paiement' && (calc || echange) && !recu && (
+          <PaiementDlg total={aPayer} brut={total} calc={calc} client={client} peutCredit={!!client} onClose={() => setDlg(null)}
+            onValider={async (paiements, bons) => {
+              if (echange) {
+                const r = await avecSup((sup) => appel<any>('pos_echange', { ticket_id: echange.ticket.id, retours: echange.retours, lignes: panier, tiers_id: client?.id, paiements, superviseur: sup }));
+                setRecu(r.vente ? { ...r.vente, remboursement: r.rembourse } : { document: r.avoir, rendu: 0, credit: 0, points_gagnes: 0, points_solde: 0, bons_crees: [], remboursement: r.rembourse });
+              } else {
+                setRecu(await avecSup((sup) => appel<Recu>('pos_valider_ticket', { lignes: panier, tiers_id: client?.id, remise_pct: remise, paiements, bons, superviseur: sup })));
+              }
+              setDlg(null);
+            }} />
+        )}
+        {recu && (
+          <Modal titre={recu.document.ref} onClose={nouvelleVente}>
+            <div className="succes">
+              {recu.remboursement ? <><div className="rendu-label">{t('rendu')}</div><div className="rendu-valeur">{fmt(recu.remboursement)}</div></> : <><div className="rendu-label">{t('rendu')}</div><div className="rendu-valeur">{fmt(recu.rendu)}</div></>}
+              {recu.credit > 0 && <div className="erreur">{t('reste_a_payer')} : {fmt(recu.credit)}</div>}
+              {fidelite && recu.points_gagnes > 0 && <div>{t('points_gagnes')} : <strong>+{recu.points_gagnes}</strong> ({recu.points_solde})</div>}
+              {recu.bons_crees?.map((b, i) => <div key={i} className="etiquette ok">🎁 {t('bons_fid')} : {fmt(b.montant)}</div>)}
+            </div>
+            <div className="pied"><button className="gros" onClick={() => imprimer({ ...recu.document, rendu: recu.rendu })}>{t('imprimer')}</button><button className="primaire gros" onClick={nouvelleVente} autoFocus>{t('nouvelle_vente')}</button></div>
+          </Modal>
+        )}
+        {dlg === 'tickets' && <Tickets peutAnnuler={peutAnnuler} onClose={() => { setDlg(null); onChange(); }} onImprimer={imprimer} />}
+        {dlg === 'bilan' && <RapportCaisse bilan={session} onClose={() => setDlg(null)} onImprimer={(b) => imprimer({ rapport: b })} />}
+        {dlg === 'cloture' && <Cloture session={session} onClose={() => setDlg(null)} onFait={onChange} onImprimer={(b) => imprimer({ rapport: b })} />}
+        {supDemande && <DemandeSup onOk={supDemande.ok} />}
+        {aImprimer && createPortal(<Ticket doc={aImprimer} pub={pub} />, document.body)}
+      </div>
+    </SupCtx.Provider>
+  );
+}
+
+function DemandeSup({ onOk }: { onOk: (s: Sup | null) => void }) {
+  const t = useT();
+  const [login, setLogin] = useState(''); const [mdp, setMdp] = useState('');
+  return (
+    <Modal titre={t('superviseur')} onClose={() => onOk(null)}>
+      <div className="grille">
+        <label className="champ"><span>{t('identifiant_resp')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="off" /></label>
+        <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="off" onKeyDown={(ev) => ev.key === 'Enter' && onOk({ login, mdp })} /></label>
+      </div>
+      <div className="pied"><button onClick={() => onOk(null)}>{t('annuler')}</button><button className="primaire gros" onClick={() => onOk({ login, mdp })}>{t('valider')}</button></div>
+    </Modal>
+  );
+}
+
+function Manuel({ onOk, onClose }: { onOk: (m: { designation: string; prix_ttc: number; tva_taux: number }, qte: number) => void; onClose: () => void }) {
+  const t = useT();
+  const [des, setDes] = useState(''); const [prix, setPrix] = useState(''); const [qte, setQte] = useState('1'); const [tva, setTva] = useState('19');
+  return (
+    <Modal titre={t('manuel')} onClose={onClose}>
+      <div className="grille">
+        <label className="champ large"><span>{t('designation_libre')}</span><input value={des} onChange={(ev) => setDes(ev.target.value)} autoFocus /></label>
+        <label className="champ"><span>{t('prix_ttc_libre')}</span><input type="number" inputMode="decimal" step="any" value={prix} onChange={(ev) => setPrix(ev.target.value)} /></label>
+        <label className="champ"><span>{t('qte')}</span><input type="number" inputMode="decimal" step="any" value={qte} onChange={(ev) => setQte(ev.target.value)} /></label>
+        <label className="champ"><span>{t('tva')} %</span><input type="number" step="any" value={tva} onChange={(ev) => setTva(ev.target.value)} /></label>
+      </div>
+      <div className="pied"><button onClick={onClose}>{t('annuler')}</button><button className="primaire gros" disabled={!des.trim() || !(Number(prix) >= 0) || prix === ''} onClick={() => onOk({ designation: des.trim(), prix_ttc: Number(prix), tva_taux: Number(tva) }, Number(qte) || 1)}>{t('valider')}</button></div>
+    </Modal>
+  );
+}
+
+function ChoixEchange({ onChoix, onClose }: { onChoix: (e: Echange) => void; onClose: () => void }) {
+  const t = useT();
+  const [tickets] = useCharge<any[]>(() => appel('pos_tickets_recents'), [], []);
+  const [doc, setDoc] = useState<any>(null);
+  const [q, setQ] = useState<Record<number, number>>({});
+  const retours = Object.entries(q).filter(([, v]) => v > 0).map(([id, qte]) => ({ article_id: Number(id), qte }));
+  const credit = doc ? retours.reduce((s, r) => { const l = doc.lignes.find((x: any) => x.article_id === r.article_id); return s + r.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - doc.remise_pct / 100) * (1 + l.tva_taux / 100); }, 0) : 0;
+  return (
+    <Modal large titre={t('echange')} onClose={onClose}>
+      {!doc ? (
+        <>
+          {!tickets.length && <div className="vide-ticket">{t('aucun')}</div>}
+          {tickets.filter((x) => !x.annule).map((x) => <div className="ligne-liste" key={x.id}><span>{x.ref} — {fmt(x.net_a_payer)}</span><button className="gros" onClick={async () => setDoc(await appel('documents_lire', { id: x.id }))}>{t('ticket_origine')}</button></div>)}
+        </>
+      ) : (
+        <>
+          {doc.lignes.map((l: any) => (
+            <div className="ligne-liste" key={l.id}><span>{l.designation} × {qfmt(l.qte)}</span>
+              <label>{t('retourner')} <input type="number" min={0} max={l.qte} step="any" style={{ width: 90 }} value={q[l.article_id] ?? 0} onChange={(ev) => setQ({ ...q, [l.article_id]: Number(ev.target.value) })} /></label></div>
+          ))}
+          <div className="recap fort"><span>{t('echange')}</span><strong>−{fmt(credit)}</strong></div>
+          <div className="pied"><button onClick={() => setDoc(null)}>{t('annuler')}</button><button className="primaire gros" disabled={!retours.length} onClick={() => onChoix({ ticket: doc, retours, credit })}>{t('valider')}</button></div>
+        </>
       )}
-      {dlg === 'tickets' && <Tickets peutAnnuler={peutAnnuler} onClose={() => { setDlg(null); onChange(); }} onImprimer={imprimer} />}
-      {dlg === 'bilan' && <RapportCaisse bilan={session} onClose={() => setDlg(null)} onImprimer={(b) => imprimer({ rapport: b })} />}
-      {dlg === 'cloture' && <Cloture session={session} onClose={() => setDlg(null)} onFait={onChange} onImprimer={(b) => imprimer({ rapport: b })} />}
-      {aImprimer && createPortal(<Ticket doc={aImprimer} pub={pub} />, document.body)}
-    </div>
+    </Modal>
   );
 }
 
@@ -293,36 +397,35 @@ function ChoixClient({ onClose, onChoix }: { onClose: () => void; onChoix: (c: T
   );
 }
 
-function Paiement({ total, calc, client, peutCredit, onClose, onValider }: { total: number; calc: Calc; client: Tiers | null; peutCredit: boolean; onClose: () => void; onValider: (p: Paiement[], points: number) => Promise<void> }) {
+function PaiementDlg({ total, brut, calc, client, peutCredit, onClose, onValider }: { total: number; brut: number; calc: Calc | null; client: Tiers | null; peutCredit: boolean; onClose: () => void; onValider: (p: Paiement[], bons: number[]) => Promise<void> }) {
   const t = useT();
   const [mode, setMode] = useState<Paiement['mode']>('E');
   const [saisie, setSaisie] = useState('');
   const [liste, setListe] = useState<Paiement[]>([]);
-  const [points, setPoints] = useState(0);
+  const [bonsSel, setBonsSel] = useState<number[]>([]);
   const [e, setE] = useState('');
   const [encours, setEncours] = useState(false);
-  const [vp] = useCharge<Pub>(() => appel('parametres_publics'), [], {});
-  const vpt = Number(vp.fidelite_valeur_point || 1);
-  const montantPoints = points * vpt;
+  const bonsDispo = calc?.bons ?? [];
+  const montantBons = bonsDispo.filter((b) => bonsSel.includes(b.id)).reduce((s, b) => s + b.montant, 0);
   // Le montant en cours de saisie compte tout de suite dans le reste à payer et le rendu.
   const pendant = saisie !== '' ? Number(saisie) || 0 : 0;
   const eff: Paiement[] = pendant > 0 ? [...liste, { mode, montant: pendant }] : liste;
   const horsEsp = eff.filter((p) => p.mode !== 'E').reduce((s, p) => s + p.montant, 0);
   const especes = eff.filter((p) => p.mode === 'E').reduce((s, p) => s + p.montant, 0);
-  const restant = Math.round((total - montantPoints - horsEsp - especes) * 100) / 100;
-  const dejaEsp = Math.max(0, Math.round((total - montantPoints - horsEsp) * 100) / 100);
-  const rendu = Math.max(0, Math.round((especes - dejaEsp) * 100) / 100);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const restant = r2(total - montantBons - horsEsp - especes);
+  const dejaEsp = Math.max(0, r2(total - montantBons - horsEsp));
+  const rendu = Math.max(0, r2(especes - dejaEsp));
   const manque = Math.max(0, restant);
-  const aSaisir = saisie === '' ? Math.max(0, Math.round((total - montantPoints - horsEsp - especes) * 100) / 100) : pendant;
+  const aSaisir = saisie === '' ? Math.max(0, restant) : pendant;
   const touche = (c: string) => setSaisie((x) => (c === '⌫' ? x.slice(0, -1) : c === 'C' ? '' : c === '.' && x.includes('.') ? x : x + c));
   const ajouter = (m = mode, montant = aSaisir) => { if (montant > 0) { setListe((l) => [...l, { mode: m, montant }]); setSaisie(''); } };
   const valider = async () => {
     setEncours(true);
-    try {
-      await onValider(eff, points);
-    } catch (x) { setE(msg(x)); setEncours(false); }
+    try { await onValider(eff, bonsSel); } catch (x) { setE(msg(x)); setEncours(false); }
   };
   const peutValider = manque < 0.005 || peutCredit;
+  void brut;
 
   return (
     <Modal large titre={`${t('payer')} — ${fmt(total)}`} onClose={onClose}>
@@ -341,11 +444,14 @@ function Paiement({ total, calc, client, peutCredit, onClose, onValider }: { tot
         <div className="paiement-droite">
           <div className="recap"><span>{t('total_ttc')}</span><strong>{fmt(total)}</strong></div>
           {liste.map((p, i) => <div className="recap" key={i}><span>{t(MODES[p.mode])}</span><span>{fmt(p.montant)} <button className="icone" aria-label={t('supprimer')} onClick={() => setListe(liste.filter((_, j) => j !== i))}>✕</button></span></div>)}
-          {client && (client.points ?? 0) > 0 && (
-            <div className="recap"><span>{t('points_utiliser')} ({client.points})</span>
-              <span><button className="icone" onClick={() => setPoints(Math.max(0, points - 1))}>−</button> {points} <button className="icone" onClick={() => setPoints(Math.min(client.points ?? 0, points + 1, Math.floor(total / vpt)))}>+</button></span></div>
+          {client && bonsDispo.length > 0 && (
+            <div>
+              <div className="lib" style={{ color: 'var(--doux)', fontSize: 12 }}>{t('bons_fid')}</div>
+              {bonsDispo.map((b) => (
+                <label className="recap" key={b.id}><span><input type="checkbox" checked={bonsSel.includes(b.id)} onChange={(ev) => setBonsSel(ev.target.checked ? [...bonsSel, b.id] : bonsSel.filter((x) => x !== b.id))} /> 🎁 {b.points} {t('points')}{b.date_fin ? ` · ${b.date_fin}` : ''}</span><span>−{fmt(b.montant)}</span></label>
+              ))}
+            </div>
           )}
-          {points > 0 && <div className="recap"><span>{t('points')}</span><span>−{fmt(montantPoints)}</span></div>}
           <div className={`recap fort${restant > 0.004 ? ' neg' : ''}`}><span>{t('reste_a_payer')}</span><strong>{fmt(Math.max(0, restant))}</strong></div>
           <div className="recap fort"><span>{t('rendu')}</span><strong>{fmt(rendu)}</strong></div>
           <button className="primaire payer" disabled={!peutValider || encours} onClick={valider}>{manque >= 0.005 ? t('credit_client') : t('valider_vente')}</button>
@@ -357,9 +463,10 @@ function Paiement({ total, calc, client, peutCredit, onClose, onValider }: { tot
 
 function Tickets({ peutAnnuler, onClose, onImprimer }: { peutAnnuler: boolean; onClose: () => void; onImprimer: (d: any) => void }) {
   const t = useT();
+  const avecSup = useSup();
   const [liste, recharger] = useCharge<any[]>(() => appel('pos_tickets_recents'), [], []);
   const [e, setE] = useState('');
-  const annuler = async (id: number) => { if (!confirm(t('annuler_ticket') + ' ?')) return; try { await appel('pos_annuler_ticket', { id }); setE(''); recharger(); } catch (x) { setE(msg(x)); } };
+  const annuler = async (id: number) => { if (!confirm(t('annuler_ticket') + ' ?')) return; try { await avecSup((sup) => appel('pos_annuler_ticket', { id, superviseur: sup })); setE(''); recharger(); } catch (x) { setE(msg(x)); } };
   return (
     <Modal titre={t('tickets_recents')} onClose={onClose}>
       <Erreur texte={e} />
@@ -369,7 +476,7 @@ function Tickets({ peutAnnuler, onClose, onImprimer }: { peutAnnuler: boolean; o
           <span>{d.ref} — {fmt(d.net_a_payer)} {d.annule ? <span className="etiquette alerte">{t('ticket_annule')}</span> : null}</span>
           <span>
             <button onClick={async () => onImprimer(await appel('documents_lire', { id: d.id }))}>{t('imprimer')}</button>
-            {peutAnnuler && !d.annule && <button className="danger" onClick={() => annuler(d.id)}>{t('annuler_ticket')}</button>}
+            {!d.annule && <button className="danger" onClick={() => annuler(d.id)} title={peutAnnuler ? '' : t('superviseur')}>{t('annuler_ticket')}</button>}
           </span>
         </div>
       ))}
@@ -379,7 +486,7 @@ function Tickets({ peutAnnuler, onClose, onImprimer }: { peutAnnuler: boolean; o
 
 function LignesBilan({ b }: { b: Bilan }) {
   const t = useT();
-  const modes: Record<string, string> = { E: t('especes'), C: t('cheque'), V: t('virement'), B: t('carte'), P: t('points') };
+  const modes: Record<string, string> = { E: t('especes'), C: t('cheque'), V: t('virement'), B: t('carte'), F: t('mode_F'), A: t('echange') };
   return (
     <div className="bilan">
       <div className="recap"><span>{t('fond_caisse')}</span><span>{fmt(b.fond)}</span></div>
@@ -454,4 +561,3 @@ function Ticket({ doc, pub }: { doc: any; pub: Pub }) {
     </div>
   );
 }
-

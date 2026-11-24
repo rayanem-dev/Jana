@@ -1,12 +1,31 @@
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
-import { Champ, Erreur, Modal, Table, fmt, msg, qfmt, useCharge } from '../ui';
+import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule } from '../ui';
 
-type S = { id: number; code: string; designation_fr: string; unite: string; prix_achat: number; qte: number; valeur: number; alerte: boolean; seuil_alerte: number };
+type S = { id: number; code: string; designation_fr: string; unite: string; prix_achat: number; cmp: number; qte: number; valeur: number; alerte: boolean; seuil_alerte: number };
 type Mv = { id: number; date: string; qte: number; source: string; note: string; depot: string };
+type R = { id: number; code: string; designation_fr: string; qte: number; commandee: number; a_commander: number; fournisseur_id: number | null; fournisseur: string | null; prix: number; critique: boolean };
+type Serie = { id: number; serie: string; code: string; designation_fr: string; statut: string; client?: string; garantie_fin?: string; sous_garantie: boolean };
 
 export default function Stock() {
+  const t = useT();
+  const lots = useModule('lots'); const series = useModule('series');
+  const [onglet, setOnglet] = useState('etat');
+  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
+  void lots;
+  return (
+    <>
+      <div className="entete"><h1>{t('stock')}</h1></div>
+      <Onglets liste={onglets} actif={onglet} onChange={setOnglet} />
+      {onglet === 'etat' && <Etat />}
+      {onglet === 'reappro' && <Reappro />}
+      {onglet === 'series' && <Series />}
+    </>
+  );
+}
+
+function Etat() {
   const t = useT();
   const [depot, setDepot] = useState<number | ''>('');
   const [rech, setRech] = useState('');
@@ -19,18 +38,15 @@ export default function Stock() {
   const [vers, setVers] = useState<number | ''>('');
   const [qte, setQte] = useState(0);
   const valeur = liste.reduce((s, x) => s + x.valeur, 0);
-
   const ouvrir = async (s: S) => { setSel(s); setReel(s.qte); setE(''); setMvts(await appel('stock_mouvements', { article_id: s.id })); };
   const refresh = async () => { recharger(); if (sel) setMvts(await appel('stock_mouvements', { article_id: sel.id })); };
   const depotCourant = Number(depot || depots[0]?.id || 1);
   const ajuster = async () => { try { await appel('stock_ajuster', { article_id: sel!.id, depot_id: depotCourant, qte_reelle: reel }); await refresh(); setE(''); } catch (x) { setE(msg(x)); } };
   const transferer = async () => { try { await appel('stock_transferer', { article_id: sel!.id, depot_source: depotCourant, depot_dest: vers, qte }); await refresh(); setE(''); } catch (x) { setE(msg(x)); } };
   const nouveauDepot = async () => { const n = prompt(t('depot')); if (n) { await appel('depots_enregistrer', { nom_fr: n }); rechD(); } };
-
   return (
     <>
       <div className="entete">
-        <h1>{t('stock')}</h1>
         <select style={{ width: 200 }} value={depot} onChange={(ev) => setDepot(ev.target.value ? Number(ev.target.value) : '')} aria-label={t('depot')}><option value="">{t('tout')}</option>{depots.map((d) => <option key={d.id} value={d.id}>{d.nom_fr}</option>)}</select>
         <button onClick={nouveauDepot}>+ {t('depot')}</button>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
@@ -41,7 +57,7 @@ export default function Stock() {
         { titre: t('code'), rendu: (s) => s.code }, { titre: t('designation'), rendu: (s) => s.designation_fr },
         { titre: t('qte_stock'), num: true, rendu: (s) => <span className={s.alerte ? 'neg' : ''}>{qfmt(s.qte)} {s.unite}</span> },
         { titre: t('seuil'), num: true, rendu: (s) => (s.seuil_alerte ? qfmt(s.seuil_alerte) : '') },
-        { titre: t('prix_achat'), num: true, rendu: (s) => fmt(s.prix_achat) }, { titre: t('valeur'), num: true, rendu: (s) => fmt(s.valeur) },
+        { titre: t('cmp'), num: true, rendu: (s) => fmt(s.cmp > 0 ? s.cmp : s.prix_achat) }, { titre: t('valeur'), num: true, rendu: (s) => fmt(s.valeur) },
       ]} />
       {sel && (
         <Modal large titre={`${sel.code} — ${sel.designation_fr}`} onClose={() => setSel(null)}>
@@ -64,6 +80,52 @@ export default function Stock() {
           ]} />
         </Modal>
       )}
+    </>
+  );
+}
+
+/** Articles sous leur seuil, quantité proposée, fournisseur principal : les commandes sont créées par fournisseur. */
+function Reappro() {
+  const t = useT();
+  const [liste, recharger, err] = useCharge<R[]>(() => appel('reappro_liste'), [], []);
+  const [qtes, setQtes] = useState<Record<number, number>>({});
+  const [e, setE] = useState('');
+  const [ok, setOk] = useState('');
+  const q = (r: R) => qtes[r.id] ?? r.a_commander;
+  const commander = async () => {
+    try {
+      const docs = await appel<{ ref: string }[]>('reappro_generer', { lignes: liste.map((r) => ({ article_id: r.id, qte: q(r), fournisseur_id: r.fournisseur_id, prix: r.prix })) });
+      setE(''); setOk(docs.map((d) => d.ref).join(', ')); recharger();
+    } catch (x) { setE(msg(x)); setOk(''); }
+  };
+  return (
+    <>
+      <Erreur texte={err || e} />
+      {ok && <div className="etiquette ok" style={{ marginBottom: 8 }}>✓ {ok}</div>}
+      <Table<R> lignes={liste} cols={[
+        { titre: t('code'), rendu: (r) => r.code }, { titre: t('designation'), rendu: (r) => <span className={r.critique ? 'neg' : ''}>{r.designation_fr}</span> },
+        { titre: t('qte_stock'), num: true, rendu: (r) => qfmt(r.qte) }, { titre: t('commandee'), num: true, rendu: (r) => (r.commandee ? qfmt(r.commandee) : '') },
+        { titre: t('fournisseur'), rendu: (r) => r.fournisseur ?? '—' },
+        { titre: t('a_commander'), num: true, rendu: (r) => <input type="number" step="any" style={{ width: 90, textAlign: 'end' }} value={q(r)} onChange={(ev) => setQtes({ ...qtes, [r.id]: Number(ev.target.value) })} aria-label={t('a_commander')} /> },
+      ]} />
+      <div className="pied" style={{ marginTop: 10 }}><button className="primaire gros" disabled={!liste.length} onClick={commander}>{t('commander')}</button></div>
+    </>
+  );
+}
+
+function Series() {
+  const t = useT();
+  const [rech, setRech] = useState('');
+  const [liste, , err] = useCharge<Serie[]>(() => appel('series_liste', { recherche: rech }), [rech], []);
+  return (
+    <>
+      <div className="entete"><input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} /></div>
+      <Erreur texte={err} />
+      <Table<Serie> lignes={liste} cols={[
+        { titre: t('numeros_serie'), rendu: (s) => s.serie }, { titre: t('designation'), rendu: (s) => `${s.code} — ${s.designation_fr}` },
+        { titre: t('statut_serie'), rendu: (s) => <span className={`etiquette ${s.statut === 'stock' ? 'ok' : ''}`}>{s.statut === 'stock' ? t('en_stock') : s.statut}</span> },
+        { titre: t('vendu_a'), rendu: (s) => s.client ?? '' }, { titre: t('garantie'), rendu: (s) => (s.garantie_fin ? <span className={s.sous_garantie ? '' : 'neg'}>{s.garantie_fin}{s.sous_garantie ? ` · ${t('sous_garantie')}` : ''}</span> : '') },
+      ]} />
     </>
   );
 }

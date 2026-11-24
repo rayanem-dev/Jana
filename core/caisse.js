@@ -105,7 +105,7 @@ export function creerCaisse(db, api, o) {
       return rows.map((a) => ({
         id: a.id, code: a.code, designation_fr: a.designation_fr, designation_ar: a.designation_ar, famille_id: a.famille_id,
         unite: a.unite, prix_ht: prixRef(a, tiers, qteDefaut || 1), tva_taux: num(a.tva_taux), stock: a.stock, code_barre: a.code_barre,
-        suivi_stock: a.suivi_stock, vente_vrac: a.vente_vrac, qte_defaut: rows.length === 1 && qteDefaut ? qteDefaut : 1,
+        suivi_stock: a.suivi_stock, suivi_serie: a.suivi_serie, vente_vrac: a.vente_vrac, qte_defaut: rows.length === 1 && qteDefaut ? qteDefaut : 1,
       }));
     },
 

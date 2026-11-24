@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { appel } from './api';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
@@ -6,13 +6,14 @@ import Articles from './pages/Articles';
 import Caisse from './pages/Caisse';
 import Documents from './pages/Documents';
 import Parametres from './pages/Parametres';
+import Rapports from './pages/Rapports';
 import Stock from './pages/Stock';
 import Tiers from './pages/Tiers';
 import Tresorerie from './pages/Tresorerie';
-import { Erreur, msg } from './ui';
+import { AppCtx, Erreur, msg } from './ui';
 
 type User = { id: number; login: string; nom?: string; role: string };
-type Page = 'accueil' | 'caisse' | 'ventes' | 'achats' | 'articles' | 'clients' | 'fournisseurs' | 'stock' | 'tresorerie' | 'parametres';
+type Page = 'accueil' | 'caisse' | 'ventes' | 'achats' | 'articles' | 'clients' | 'fournisseurs' | 'autres' | 'stock' | 'tresorerie' | 'rapports' | 'parametres';
 
 const lire = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const ecrire = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignoré */ } };
@@ -24,7 +25,7 @@ export default function App() {
   const setTheme = (x: string) => { setThemeEtat(x); ecrire('gc_theme', x); };
   const [user, setUser] = useState<User | null | undefined>(undefined);
 
-  useEffect(() => { document.documentElement.dir = langue === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = langue; }, [langue]);
+  useEffect(() => { document.documentElement.dir = langue === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = langue; document.title = 'Jana / جنى'; }, [langue]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { appel<User | null>('session').then(setUser).catch(() => setUser(null)); }, []);
 
@@ -32,6 +33,15 @@ export default function App() {
     <Ctx.Provider value={{ langue, setLangue }}>
       {user === undefined ? null : user ? <Coque user={user} onSortie={() => setUser(null)} theme={theme} setTheme={setTheme} /> : <Connexion onUser={setUser} />}
     </Ctx.Provider>
+  );
+}
+
+function Marque({ grand }: { grand?: boolean }) {
+  return (
+    <div className={`marque${grand ? ' grand' : ''}`}>
+      <img src="./logo-jana.png" alt="" width={grand ? 96 : 34} height={grand ? 96 : 34} />
+      <div><strong>Jana</strong><span lang="ar">جنى</span></div>
+    </div>
   );
 }
 
@@ -47,7 +57,8 @@ function Connexion({ onUser }: { onUser: (u: User) => void }) {
   return (
     <div className="connexion">
       <form onSubmit={entrer}>
-        <h1>{t('app')}</h1>
+        <Marque grand />
+        <p className="slogan">{t('slogan')}</p>
         <Erreur texte={e} />
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
@@ -57,44 +68,56 @@ function Connexion({ onUser }: { onUser: (u: User) => void }) {
   );
 }
 
-const MENU: { page: Page; cle: string; roles: string[] }[] = [
+// Chaque entrée : module à activer (éditions Jana / Bayan) et profils concernés.
+const MENU: { page: Page; cle: string; roles: string[]; module?: string }[] = [
   { page: 'accueil', cle: 'accueil', roles: ['admin', 'ventes', 'achats', 'tresorerie'] },
-  { page: 'caisse', cle: 'caisse_pos', roles: ['admin', 'ventes', 'caissier'] },
-  { page: 'ventes', cle: 'ventes', roles: ['admin', 'ventes', 'caissier'] },
-  { page: 'achats', cle: 'achats', roles: ['admin', 'achats', 'stock'] },
-  { page: 'clients', cle: 'clients', roles: ['admin', 'ventes', 'tresorerie', 'caissier'] },
-  { page: 'fournisseurs', cle: 'fournisseurs', roles: ['admin', 'achats', 'tresorerie'] },
+  { page: 'caisse', cle: 'caisse_pos', roles: ['admin', 'ventes', 'caissier'], module: 'caisse' },
+  { page: 'ventes', cle: 'ventes', roles: ['admin', 'ventes', 'caissier'], module: 'ventes' },
+  { page: 'achats', cle: 'achats', roles: ['admin', 'achats', 'stock'], module: 'achats' },
+  { page: 'clients', cle: 'clients', roles: ['admin', 'ventes', 'tresorerie', 'caissier'], module: 'ventes' },
+  { page: 'fournisseurs', cle: 'fournisseurs', roles: ['admin', 'achats', 'tresorerie'], module: 'achats' },
+  { page: 'autres', cle: 'autres_tiers', roles: ['admin', 'ventes'] },
   { page: 'articles', cle: 'articles', roles: ['admin', 'ventes', 'achats', 'stock', 'caissier'] },
-  { page: 'stock', cle: 'stock', roles: ['admin', 'ventes', 'stock'] },
-  { page: 'tresorerie', cle: 'tresorerie', roles: ['admin', 'ventes', 'tresorerie'] },
-  { page: 'parametres', cle: 'parametres', roles: ['*'] },
+  { page: 'stock', cle: 'stock', roles: ['admin', 'ventes', 'stock'], module: 'stock' },
+  { page: 'tresorerie', cle: 'tresorerie', roles: ['admin', 'ventes', 'tresorerie'], module: 'tresorerie' },
+  { page: 'rapports', cle: 'rapports', roles: ['admin', 'ventes', 'achats', 'stock'] },
+  { page: 'parametres', cle: 'parametres', roles: ['admin', 'ventes', 'caissier', 'achats', 'tresorerie', 'stock'] },
 ];
 
 function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () => void; theme: string; setTheme: (t: string) => void }) {
   const t = useT();
-  const [page, setPage] = useState<Page>(['caissier', 'stock'].includes(user.role) ? (user.role === 'caissier' ? 'caisse' : 'stock') : 'accueil');
-  const menu = MENU.filter((m) => m.roles.includes('*') || m.roles.includes(user.role));
+  const [modules, setModules] = useState<string[]>([]);
+  const [droits, setDroits] = useState<Record<string, boolean>>({});
+  const chargerModules = useCallback(() => { appel<{ actifs: string[] }>('modules_lire').then((m) => setModules(m.actifs)).catch(() => undefined); }, []);
+  useEffect(() => { chargerModules(); appel<Record<string, boolean>>('mes_droits').then(setDroits).catch(() => undefined); }, [chargerModules]);
+  const menu = MENU.filter((m) => m.roles.includes(user.role) && (!m.module || modules.includes(m.module)));
+  const depart: Page = user.role === 'caissier' ? 'caisse' : user.role === 'stock' ? 'stock' : 'accueil';
+  const [page, setPage] = useState<Page>(depart);
   return (
-    <div className="appli">
-      <nav className="lateral" aria-label="Navigation">
-        <div className="logo">{t('app')}</div>
-        {menu.map((m) => <button key={m.page} className={page === m.page ? 'actif' : ''} aria-current={page === m.page ? 'page' : undefined} onClick={() => setPage(m.page)}>{t(m.cle)}</button>)}
-        <div className="espace" />
-        <div className="utilisateur">{user.nom || user.login} · {user.role}</div>
-        <button onClick={async () => { await appel('logout'); onSortie(); }}>{t('deconnexion')}</button>
-      </nav>
-      <main className="principal">
-        {page === 'accueil' && <Accueil />}
-        {page === 'caisse' && <Caisse role={user.role} />}
-        {page === 'ventes' && <Documents domaine="V" />}
-        {page === 'achats' && <Documents domaine="A" />}
-        {page === 'clients' && <Tiers genre="C" />}
-        {page === 'fournisseurs' && <Tiers genre="F" />}
-        {page === 'articles' && <Articles />}
-        {page === 'stock' && <Stock />}
-        {page === 'tresorerie' && <Tresorerie />}
-        {page === 'parametres' && <Parametres theme={theme} setTheme={setTheme} role={user.role} />}
-      </main>
-    </div>
+    <AppCtx.Provider value={{ modules, droits }}>
+      <div className="appli">
+        <nav className="lateral" aria-label="Navigation">
+          <div className="logo"><Marque /></div>
+          {menu.map((m) => <button key={m.page} className={page === m.page ? 'actif' : ''} aria-current={page === m.page ? 'page' : undefined} onClick={() => setPage(m.page)}>{t(m.cle)}</button>)}
+          <div className="espace" />
+          <div className="utilisateur">{user.nom || user.login} · {user.role}</div>
+          <button onClick={async () => { await appel('logout'); onSortie(); }}>{t('deconnexion')}</button>
+        </nav>
+        <main className="principal">
+          {page === 'accueil' && <Accueil />}
+          {page === 'caisse' && <Caisse role={user.role} />}
+          {page === 'ventes' && <Documents domaine="V" />}
+          {page === 'achats' && <Documents domaine="A" />}
+          {page === 'clients' && <Tiers genre="C" />}
+          {page === 'fournisseurs' && <Tiers genre="F" />}
+          {page === 'autres' && <Tiers genre="X" />}
+          {page === 'articles' && <Articles />}
+          {page === 'stock' && <Stock />}
+          {page === 'tresorerie' && <Tresorerie />}
+          {page === 'rapports' && <Rapports />}
+          {page === 'parametres' && <Parametres theme={theme} setTheme={setTheme} role={user.role} onModules={chargerModules} />}
+        </main>
+      </div>
+    </AppCtx.Provider>
   );
 }

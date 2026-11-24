@@ -2,19 +2,19 @@
 
 Langue : français (réponses et messages de commit).
 
-## Où on en est (v0.2.0)
+## Où on en est (v0.3.0, branche `claude/reconstruction-v01`)
 
-v0.1.0 : noyau métier, interface, serveur HTTP, application Electron, workflow Windows.
-v0.2.0 : **point de vente tactile** (voir README), migrations de base 2 et 3 (une base v0.1.0 se met à jour toute seule, testé), profil `caissier`, 28 tests du noyau.
-
-Sources d'analyse du point de vente : `Logicom-Version-demo (1).zip` (installateur de la démo) et `tg_versiondemo.rar` (dossier installé : base `VERSION DEMO.FDB`, très peu de données). La démo apporte par rapport à la version 2021 : promotions (`PROMOTION`, `DETAIL_PROMOTION`) et abonnements (`ABONNES`, `ABONNEMENT_ARTICLES`). Le point de vente d'origine travaille sur une base locale séparée (`PTVETMP.FDB`, 39 tables) synchronisée avec la base principale : notre caisse écrit directement dans la base unique, qui est locale de toute façon.
+- v0.1 : noyau, interface, Electron, workflow Windows. v0.2 : point de vente tactile. **v0.3 : lots 1, 2 et 3** (voir README : prix et marges, CMP, fidélité d'origine, échange, échéancier, clôtures, droits fins, éditions Jana / Bayan, lots et péremption, séries, kits, douane, export comptable, étiquettes, réseau multi-postes) et habillage **Jana** (nom, logo, icône, installateur `Jana-Setup-x.y.z.exe`).
+- 61 tests du noyau et du serveur ; parcours navigateur complet ; application Electron (Linux) vérifiée, réseau multi-postes compris. **Aucun installateur n'a été compilé pour la v0.3** (demande du propriétaire) : les commits des lots portent `[skip ci]`. Pour compiler : pousser un commit sans `[skip ci]`, ou lancer le workflow à la main.
+- Le dossier des données Windows est maintenant `%APPDATA%\Jana` (ancien : `GestionCommerciale`). Choix du propriétaire : pas de migration.
+- Sources d'analyse : captures du logiciel d'origine (menus, fiches tiers, articles, paramètres, point de vente), bases Firebird 2021 / démo / 2017. La table `DOSSIERS` (2017) liste les modules activables de l'original (lots, séries, kits, balance, fidélité, multi-caisses, échéancier…) : c'est le modèle de nos « éditions ». Les données de licence qu'elle contient n'ont pas été reprises.
 
 ## Reste à faire, par priorité
 
-1. **Installateur** : installer le `.exe` sur un poste Windows et dérouler la caisse avec un vrai lecteur de codes-barres et une imprimante ticket 80 mm (jamais testés ici : seul le navigateur et Electron sous Linux l'ont été).
+1. **Essai sur matériel réel** : compiler l'installateur, l'installer sur Windows et dérouler la caisse avec un vrai lecteur de codes-barres, une balance et une imprimante ticket 80 mm (jamais testés ici : seuls le navigateur et Electron sous Linux l'ont été). Vérifier les codes-barres Code 128 imprimés avec un lecteur.
 2. **Données réelles** : l'archive `AMIRA 01052021 15h00.sapz` est chiffrée (mot de passe du propriétaire nécessaire). Une fois ouverte : écrire un script d'import Firebird → SQLite (articles, tiers, documents) pour migrer les anciennes données.
-3. **Modules de l'ancien logiciel non repris** : abonnements, états personnalisés, lots et numéros de série, charges, import CSV, afficheur client et tiroir-caisse (ports série), plusieurs postes en réseau.
-4. **Version en ligne** : `server/http.js` expose déjà l'API ; reste l'hébergement, HTTPS, base serveur, sauvegardes, comptes. Le contrat vitrine jawladev.com (`version.json`, `icon-512.png`, `.htaccess`) est à ajouter le moment venu.
+3. **Modules de l'ancien logiciel non repris** : abonnements, charges et affaires, production, états personnalisés (`.frf`), import CSV, cloud et commandes en ligne, afficheur client et tiroir-caisse (ports série), transferts avec succursales. Les « sous-dossiers 1 et 2 » ne sont volontairement pas repris.
+4. **Version en ligne** : `server/serveur.js` expose l'API (sessions, expiration, limite d'essais) ; reste l'hébergement, HTTPS, base serveur, sauvegardes, comptes. Une base unique par client (SQLite) ou un moteur serveur sont à trancher. Le contrat vitrine jawladev.com (`version.json`, `icon-512.png`, `.htaccess`) est à ajouter le moment venu.
 5. Traductions : français et arabe faits ; relecture de l'arabe par une personne arabophone à prévoir.
 
 ## Méthode

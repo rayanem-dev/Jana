@@ -1,4 +1,4 @@
-# GestionCommerciale
+# Jana / جنى
 
 Logiciel de gestion commerciale pour Windows : articles, clients et fournisseurs, devis / commandes / bons / factures / avoirs, achats, stock multi-dépôts, trésorerie (caisse et banque), règlements affectés aux factures, **point de vente tactile**, tableau de bord, impression (A4, ticket 80 mm et PDF), interface en français et en arabe (de droite à gauche), thème clair ou sombre.
 
@@ -6,11 +6,11 @@ Reconstruction d'un ancien logiciel Delphi / Firebird (« Logicom ») dont le co
 
 ## Installer
 
-Le fichier `GestionCommerciale-Setup-x.y.z.exe` est produit par GitHub Actions (onglet **Actions** → dernière exécution → artefact *GestionCommerciale-Setup*, ou page **Releases** pour une version étiquetée `v…`). Il s'installe sans droits administrateur.
+Le fichier `Jana-Setup-x.y.z.exe` est produit par GitHub Actions (onglet **Actions** → dernière exécution → artefact *Jana-Setup*, ou page **Releases** pour une version étiquetée `v…`). Il s'installe sans droits administrateur.
 
 Première connexion : identifiant `admin`, mot de passe `admin` — **à changer tout de suite** (Paramètres → Changer mon mot de passe).
 
-Les données sont dans un seul fichier `gestion.db`, dans `%APPDATA%\GestionCommerciale`. Sauvegarde : Paramètres → *Sauvegarder la base* (administrateur).
+Les données sont dans un seul fichier `gestion.db`, dans `%APPDATA%\Jana`. Sauvegarde : Paramètres → *Sauvegarder la base* (administrateur).
 
 ## Développement
 
@@ -41,14 +41,25 @@ npm run dist        # installateur Windows (à lancer sous Windows, sinon voir l
 - Stock négatif refusé à la vente (option dans les paramètres), plafond de crédit par client, inventaire et transferts entre dépôts.
 - Profils : `admin`, `ventes`, `achats`, `tresorerie`, `stock` (droits vérifiés dans le noyau, pas seulement dans l'interface).
 
-## Point de vente (v0.2)
+## Fonctions (v0.3)
 
-Page **Caisse** (profil `caissier`, `ventes` ou `admin`) : ouverture de caisse avec fond, scan de code-barres (Entrée), tuiles d'articles par famille, raccourcis par utilisateur, quantités tactiles, remise, client comptoir ou client identifié, vente mise en attente puis reprise, paiement au pavé numérique (espèces avec rendu, carte, chèque, virement, paiements mixtes, vente à crédit pour un client identifié), promotions « X achetés = Y offerts », points de fidélité gagnés puis utilisés en paiement, ticket 80 mm, annulation de ticket par un responsable (avoir + remboursement), bilan « X » et clôture avec écart.
+**Prix et marges.** Quatre niveaux de prix (détail, gros, P3, P4) plus prix de revient et dernier prix d'achat ; catégorie de prix et majoration par client ; prix variables selon la quantité ; remise automatique du client ; coût moyen pondéré recalculé à chaque achat (et à chaque dévalidation) ; prix calculés depuis le coût avec des marges par défaut ; marge brute par article et par famille (coût figé au moment de la vente) ; prix minimum contrôlé.
 
-- Les règles (prix, promotions, points, paiements, droits) sont dans `core/caisse.js`, testées dans `test/caisse.test.js`. Le prix ne peut être modifié en caisse que par un administrateur, ou si le réglage est activé.
-- Réglages : Paramètres → fidélité, modification de prix, pied de ticket, promotions.
-- Raccourcis clavier : F2 payer, F4 mettre en attente.
+**Articles et tiers.** Références 2 à 4, marque, familles hiérarchiques avec commission, poids, volume, PLU, codes-barres multiples (cartons), colisages, fournisseurs par article, seuils de stock, réapprovisionnement avec commandes fournisseurs groupées ; groupes, spécialités, employés, représentants et cartes de fidélité ; échéancier par client (délai, blocage après X jours de retard, appel avant échéance).
+
+**Caisse tactile.** Scan et balance (codes-barres poids / prix), cartons, saisie manuelle, échange et retour, fidélité d'origine (1 point par 50 DA, bon d'achat à 20 points), promotions « X achetés = Y offerts », attente et reprise, paiements mixtes, rendu, ticket 80 mm, bilan et clôture avec écart. Une action au-dessus des droits du caissier demande le mot de passe d'un responsable.
+
+**Suivi.** Clients à appeler, ordres de paiement, balance âgée, péremptions, clôture de période et d'exercice, droits fins par utilisateur.
+
+**Avancé.** Lots et dates de péremption (premier périmé, premier sorti, lots périmés bloqués), numéros de série et garanties, kits, droits de douane et frais d'approche à l'import, export comptable CSV équilibré (comptes paramétrables), étiquettes de prix avec code-barres Code 128.
+
+**Éditions.** Les modules s'activent à la carte : l'édition **Jana** (commerce de proximité) et l'édition **Bayan** (gestion intégrale) sont deux réglages du même logiciel (Paramètres → Édition).
+
+**Plusieurs caisses.** Un PC garde la base et partage sur le réseau local (Paramètres → Plusieurs caisses) ; les autres postes ouvrent l'adresse affichée dans un navigateur. Liste des postes connectés, expiration des sessions, limite d'essais de connexion. Le réseau local n'est pas chiffré : ne pas exposer ce port sur Internet.
+
+- Règles dans `core/` : `api.js` (documents, stock, règlements), `gestion.js` (prix, coût, marges, réapprovisionnement), `caisse.js`, `controle.js` (clôtures, échéancier, droits, modules), `avance.js` (lots, séries, kits, compta). Tests : `test/*.test.js` (61).
+- Raccourcis clavier en caisse : F2 payer, F4 mettre en attente.
 
 ## Pas encore repris de l'ancien logiciel
 
-Abonnements, numéros de série, colisage et lots, charges et affaires, états personnalisés (`.frf`), import CSV, multi-postes réseau, transferts avec succursales, afficheur client et tiroir-caisse (ports série). Voir `REPRISE.md`.
+Abonnements, charges et affaires, production, états personnalisés (`.frf`), import CSV, cloud et commandes en ligne, transferts avec succursales, afficheur client et tiroir-caisse (ports série), deuxième sous-dossier (volontairement non repris). Voir `REPRISE.md`.
