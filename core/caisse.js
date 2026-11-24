@@ -47,7 +47,7 @@ export function creerCaisse(db, api, o) {
         if (!des) erreur('Désignation obligatoire pour une ligne manuelle');
         if (!(num(l.qte) > 0)) erreur('Quantité invalide');
         if (ht < 0) erreur('Prix invalide');
-        return { article_id: a.id, article_code: a.code, designation: des, qte: num(l.qte), unite: a.unite, prix_ht: ht, prix_ref: ht, remise_pct: 0, tva_taux: tva, offert: false, manuel: l.manuel };
+        return { article_id: a.id, article_code: a.code, designation: des, qte: num(l.qte), unite: a.unite, prix_ht: ht, prix_ref: ht, remise_pct: 0, tva_taux: tva, offert: false, manuel: l.manuel, series: l.series, lot_id: l.lot_id };
       }
       const a = un('SELECT a.*, t.taux AS tva_taux FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.id = ?', l.article_id);
       if (!a) erreur('Article introuvable');
@@ -57,7 +57,7 @@ export function creerCaisse(db, api, o) {
       return {
         article_id: a.id, article_code: a.code, designation: a.designation_fr, designation_ar: a.designation_ar, qte: num(l.qte), unite: a.unite,
         prix_ht: l.prix_ht == null || l.prix_ht === '' ? ref : num(l.prix_ht), prix_ref: ref,
-        remise_pct: l.remise_pct == null ? o.ext.remiseAuto(a, tiers) : num(l.remise_pct), tva_taux: num(a.tva_taux), offert: false,
+        remise_pct: l.remise_pct == null ? o.ext.remiseAuto(a, tiers) : num(l.remise_pct), tva_taux: num(a.tva_taux), offert: false, series: l.series, lot_id: l.lot_id,
       };
     });
   }
@@ -223,7 +223,7 @@ export function creerCaisse(db, api, o) {
       return transaction(db, () => {
         let doc = api.documents_enregistrer({
           domaine: 'V', type: 'TK', date, tiers_id: tiers.id, depot_id: 1, remise_pct, timbre_actif: 0, origine_id: avoir ? avoir.origine_id : null,
-          lignes: all.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux })),
+          lignes: all.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux, series: l.series, lot_id: l.lot_id })),
         }, user);
         run('UPDATE documents SET session_id = ? WHERE id = ?', session.id, doc.id);
         doc = api.documents_valider({ id: doc.id }, user);

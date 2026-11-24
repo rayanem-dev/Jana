@@ -324,4 +324,69 @@ export const MIGRATIONS = [
   INSERT INTO articles (code, designation_fr, designation_ar, prix_vente, suivi_stock, actif, unite)
     VALUES ('DIVERS', 'Article divers', 'منتج متنوع', 0, 0, 1, 'U');
   `,
+
+  // --- v0.4 (lots 2 et 3) : clôtures, droits fins, lots et péremption, numéros de série, kits, douane ---
+  `
+  CREATE TABLE clotures (
+    annee INTEGER NOT NULL,
+    mois INTEGER NOT NULL,
+    domaine TEXT NOT NULL,                   -- V ventes, A achats
+    ferme INTEGER NOT NULL DEFAULT 1,
+    par INTEGER REFERENCES users(id),
+    le TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (annee, mois, domaine)
+  );
+  ALTER TABLE users ADD COLUMN droits TEXT;
+
+  ALTER TABLE articles ADD COLUMN multi_lots INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN suivi_serie INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN garantie_mois INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN est_kit INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN taux_dd REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN taux_daps REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN taux_tsc REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN taux_tee REAL NOT NULL DEFAULT 0;
+
+  CREATE TABLE lots (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    numero TEXT NOT NULL,
+    dlc TEXT,
+    cree_le TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (article_id, numero)
+  );
+  ALTER TABLE lignes ADD COLUMN lot_numero TEXT;
+  ALTER TABLE lignes ADD COLUMN lot_dlc TEXT;
+  ALTER TABLE lignes ADD COLUMN lot_id INTEGER;
+  ALTER TABLE lignes ADD COLUMN series TEXT;
+
+  CREATE TABLE numeros_serie (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    serie TEXT NOT NULL,
+    statut TEXT NOT NULL DEFAULT 'stock',    -- stock | vendu
+    doc_entree_id INTEGER REFERENCES documents(id),
+    doc_sortie_id INTEGER REFERENCES documents(id),
+    tiers_id INTEGER REFERENCES tiers(id),   -- client à qui il a été vendu
+    date_entree TEXT,
+    date_sortie TEXT,
+    garantie_fin TEXT,
+    UNIQUE (article_id, serie)
+  );
+
+  CREATE TABLE kits (
+    id INTEGER PRIMARY KEY,
+    kit_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    composant_id INTEGER NOT NULL REFERENCES articles(id),
+    qte REAL NOT NULL
+  );
+
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
+    ('periode1', '30'), ('periode2', '60'), ('periode3', '90'),
+    ('modules', '*'), ('edition', 'complet'), ('pos_remise_max', '100'),
+    ('bloquer_perimes', '1'),
+    ('compte_achat_ht', '380'), ('compte_achat_tva', '4451'), ('compte_achat_timbre', '4452'), ('compte_achat_ttc', '401'),
+    ('compte_vente_ht', '70001'), ('compte_vente_tva', '4454'), ('compte_vente_timbre', '4458'), ('compte_vente_ttc', '411'),
+    ('compte_caisse', '530'), ('compte_banque', '512');
+  `,
 ];

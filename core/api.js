@@ -3,6 +3,8 @@
 import { hashMdp, verifMdp, transaction } from './db.js';
 import { creerCaisse } from './caisse.js';
 import { creerGestion } from './gestion.js';
+import { creerControle } from './controle.js';
+import { creerAvance } from './avance.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -67,11 +69,15 @@ export function creerApi(db) {
   const run = (sql, ...p) => db.prepare(sql).run(...p);
   const params = () => Object.fromEntries(q('SELECT cle, valeur FROM parametres').map((r) => [r.cle, r.valeur]));
   // Points d'extension remplis par les modules (gestion, contrôle, avancé).
+  const hooks = { avantEcriture: [], avantValidation: [], apresValidation: [], apresDevalidation: [] };
+  const lancer = (nom) => (...args) => hooks[nom].forEach((f) => f(...args));
   const ext = {
+    hooks,
     droit: (u, d) => !!u && (u.role === 'admin' || (DROITS_ROLE[u.role] || []).includes(d)),
     permis: (u, d) => ext.droit(u, d), // lot 2 : accepte aussi le mot de passe d'un superviseur
-    avantEcriture: () => {}, avantValidation: () => {}, apresValidation: () => {},
-    appliquerStock: () => {}, apresDevalidation: () => {},
+    avantEcriture: lancer('avantEcriture'), avantValidation: lancer('avantValidation'),
+    apresValidation: lancer('apresValidation'), apresDevalidation: lancer('apresDevalidation'),
+    appliquerStock: () => {},
   };
 
   function autoriser(user, module, ecriture = false) {
@@ -366,6 +372,7 @@ export function creerApi(db) {
     documents_supprimer({ id }, user) {
       const d = chargerDoc(id);
       autoriser(user, d.domaine === 'A' ? 'achats' : 'ventes', true);
+      if (!ext.permis(user, 'supprimer_doc')) erreur('Suppression de documents non autorisée');
       if (d.statut === 'valide') erreur('Dévalidez le document avant de le supprimer');
       ext.avantEcriture(d, user);
       run('DELETE FROM documents WHERE id = ?', id);
@@ -520,6 +527,8 @@ export function creerApi(db) {
     },
   };
   Object.assign(api, creerGestion(db, api, { autoriser, params, q, un, run, num, erreur, ext, enregistrer, EFFET_STOCK, chargerDoc }));
+  Object.assign(api, creerControle(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc, hashMdp: null }));
   Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc, ext }));
+  Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
   return api;
 }

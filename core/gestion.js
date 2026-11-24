@@ -3,6 +3,7 @@
 import { transaction } from './db.js';
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const arrondi4 = (n) => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
 const arrondi3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
 
 export function creerGestion(db, api, o) {
@@ -11,7 +12,10 @@ export function creerGestion(db, api, o) {
   const article = (id) => un('SELECT a.*, t.taux AS tva_taux FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.id = ?', id);
   const stockTotal = (id) => un('SELECT COALESCE(SUM(qte),0) AS s FROM stock_mouvements WHERE article_id = ?', id).s;
   /** Coût de référence : coût moyen pondéré s'il existe, sinon le prix d'achat saisi. */
-  const coutDe = (a) => (a.cmp > 0 ? a.cmp : a.prix_achat);
+  const coutDe = (a) => {
+    if (a.est_kit) return q('SELECT k.qte, c.cmp, c.prix_achat FROM kits k JOIN articles c ON c.id = k.composant_id WHERE k.kit_id = ?', a.id).reduce((s2, c) => s2 + c.qte * (c.cmp > 0 ? c.cmp : c.prix_achat), 0);
+    return a.cmp > 0 ? a.cmp : a.prix_achat;
+  };
 
   // ---------- Tarifs ----------
   const base = (a, cat) => {
@@ -66,7 +70,7 @@ export function creerGestion(db, api, o) {
     const avant = Math.max(0, stockTotal(a.id));
     const ancien = coutDe(a);
     const cmp = avant + qte > 0 ? (avant * ancien + qte * cout) / (avant + qte) : cout;
-    run('UPDATE articles SET cmp = ?, dernier_prix_achat = ? WHERE id = ?', cmp, cout, a.id);
+    run('UPDATE articles SET cmp = ?, dernier_prix_achat = ? WHERE id = ?', arrondi4(cmp), arrondi4(cout), a.id);
     recalculerPrix(article(a.id));
   }
   /** Rejoue l'historique des mouvements pour retrouver le CMP exact (après une dévalidation). */
@@ -83,7 +87,7 @@ export function creerGestion(db, api, o) {
       }
       qte += r.qte;
     }
-    run('UPDATE articles SET cmp = ?, dernier_prix_achat = ? WHERE id = ?', cmp, dernier, articleId);
+    run('UPDATE articles SET cmp = ?, dernier_prix_achat = ? WHERE id = ?', arrondi4(cmp), arrondi4(dernier), articleId);
     recalculerPrix(article(articleId));
   }
   ext.recalculerCMP = recalculerCMP;
@@ -98,12 +102,13 @@ export function creerGestion(db, api, o) {
       const a = article(l.article_id);
       const coutNet = num(l.prix_ht) * (1 - num(l.remise_pct) / 100);
       let cout = achat ? coutNet : coutDe(a);
+      if (achat && doc.import_douane) cout *= 1 + (num(a.taux_dd) + num(a.taux_daps) + num(a.taux_tsc) + num(a.taux_tee)) / 100;
       if (achat && doc.frais_approche > 0) {
         const totalHT = doc.lignes.reduce((s, x) => s + x.qte * x.prix_ht * (1 - x.remise_pct / 100), 0);
         if (totalHT > 0) cout += (doc.frais_approche * (coutNet * l.qte / totalHT)) / l.qte;
       }
       run('UPDATE lignes SET cout = ? WHERE id = ?', cout, l.id);
-      if (!a.suivi_stock) continue;
+      if (!a.suivi_stock && !a.est_kit) continue; // un kit n'a pas de stock propre mais sort ses composants
       if (achat) majCMP(a, num(l.qte), cout); // avant d'enregistrer l'entrée : le stock « avant » ne doit pas la contenir
       for (const m of ext.mouvementsLigne(doc, l, a, effet)) {
         run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, document_id, note, cout, lot_id) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -113,7 +118,7 @@ export function creerGestion(db, api, o) {
   };
   /** Point d'extension (lot 3 : kits, lots) : par défaut un mouvement simple. */
   ext.mouvementsLigne = (doc, l, a, effet) => [{ article_id: a.id, qte: effet * num(l.qte) }];
-  ext.apresDevalidation = (doc) => { for (const id of new Set(doc.lignes.map((l) => l.article_id))) recalculerCMP(id); };
+  ext.hooks.apresDevalidation.push((doc) => { for (const id of new Set(doc.lignes.map((l) => l.article_id))) recalculerCMP(id); });
 
   // ---------- Fiche article ----------
   const tablesSimples = { marques: { module: 'articles', champs: ['nom'], requis: ['nom'] }, groupes_tiers: { module: 'tiers', champs: ['nom'], requis: ['nom'] }, specialites_tiers: { module: 'tiers', champs: ['nom'], requis: ['nom'] } };
