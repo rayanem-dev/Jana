@@ -16,8 +16,8 @@ type Doc = {
 type Ligne = Doc & { id: number; tiers_nom: string };
 type P = Record<string, string>;
 
-const TYPES: Record<Dom, string[]> = { V: ['DV', 'CV', 'BL', 'FA', 'AV'], A: ['DA', 'CA', 'BR', 'FF', 'AF'] };
-const SUITES: Record<string, string[]> = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA: ['AV'], DA: ['CA'], CA: ['BR', 'FF'], BR: ['FF', 'AF'], FF: ['AF'] };
+const TYPES: Record<Dom, string[]> = { V: ['DV', 'CV', 'BL', 'FA', 'AV', 'TK'], A: ['DA', 'CA', 'BR', 'FF', 'AF'] };
+const SUITES: Record<string, string[]> = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA: ['AV'], TK: ['AV'], DA: ['CA'], CA: ['BR', 'FF'], BR: ['FF', 'AF'], FF: ['AF'] };
 
 /** Même calcul que le noyau (core/api.js) pour l'aperçu en direct. */
 export function totaux(d: Pick<Doc, 'lignes' | 'remise_pct' | 'timbre_actif'>, exonere: boolean, p: P) {
@@ -59,7 +59,7 @@ export default function Documents({ domaine }: { domaine: Dom }) {
       <Table<Ligne> lignes={liste} onClick={(d) => ouvrir(d.id)} cols={[
         { titre: t('ref'), rendu: (d) => d.ref }, { titre: t('date'), rendu: (d) => d.date }, { titre: t('tiers'), rendu: (d) => d.tiers_nom },
         { titre: t('total_ht'), num: true, rendu: (d) => fmt(d.total_ht) }, { titre: t('net'), num: true, rendu: (d) => fmt(d.net_a_payer) },
-        { titre: t('reste'), num: true, rendu: (d) => (d.statut === 'valide' && ['FA', 'FF', 'BL', 'BR'].includes(d.type) ? fmt(d.reste) : '') },
+        { titre: t('reste'), num: true, rendu: (d) => (d.statut === 'valide' && ['TK', 'FA', 'FF', 'BL', 'BR'].includes(d.type) ? fmt(d.reste) : '') },
         { titre: t('statut'), rendu: (d) => <span className={`etiquette ${d.statut === 'valide' ? 'ok' : ''}`}>{d.statut === 'valide' ? t('valide') : t('brouillon')}</span> },
       ]} />
       {ouvert && <Editeur doc={ouvert} onClose={() => { setOuvert(null); recharger(); }} onOuvrir={setOuvert} />}
@@ -142,7 +142,7 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
         <div><span>{t('total_tva')}</span><span>{fmt(tot.ttva)}</span></div>
         {tot.timbre > 0 && <div><span>{t('timbre')}</span><span>{fmt(tot.timbre)}</span></div>}
         <div className="fort"><span>{t('net')}</span><span>{fmt(tot.net)}</span></div>
-        {verrou && d.id && ['FA', 'FF', 'BL', 'BR'].includes(d.type) && <><div><span>{t('regle')}</span><span>{fmt(d.regle)}</span></div><div><span>{t('reste')}</span><span>{fmt(d.reste)}</span></div></>}
+        {verrou && d.id && ['TK', 'FA', 'FF', 'BL', 'BR'].includes(d.type) && <><div><span>{t('regle')}</span><span>{fmt(d.regle)}</span></div><div><span>{t('reste')}</span><span>{fmt(d.reste)}</span></div></>}
       </div>
       <Champ label={t('observation')} large><textarea rows={2} value={d.observation ?? ''} disabled={verrou} onChange={(ev) => setD({ ...d, observation: ev.target.value })} /></Champ>
       <div className="pied">

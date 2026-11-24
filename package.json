@@ -1,7 +1,7 @@
 {
   "name": "gestion-commerciale",
   "productName": "GestionCommerciale",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Gestion commerciale : articles, tiers, ventes, achats, stock, trésorerie",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test test/core.test.js",
+    "test": "node --test test/core.test.js test/caisse.test.js",
     "serveur": "node server/http.js",
     "electron": "npm run build && electron .",
     "dist": "npm run build && electron-builder --win --x64 --publish never"

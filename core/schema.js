@@ -166,4 +166,63 @@ export const MIGRATIONS = [
     PRIMARY KEY (type, annee)
   );
   `,
+  // --- v0.2 : point de vente (caisse) ---
+  `
+  ALTER TABLE tiers ADD COLUMN points INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE documents ADD COLUMN session_id INTEGER;
+  ALTER TABLE reglements ADD COLUMN session_id INTEGER;
+
+  CREATE TABLE sessions_caisse (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    compte_id INTEGER NOT NULL REFERENCES comptes(id),
+    ouvert_le TEXT NOT NULL DEFAULT (datetime('now')),
+    fond REAL NOT NULL DEFAULT 0,
+    clos_le TEXT,
+    especes_comptees REAL,
+    attendu REAL,
+    ecart REAL
+  );
+
+  CREATE TABLE ventes_attente (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    repere TEXT,
+    tiers_id INTEGER REFERENCES tiers(id),
+    lignes TEXT NOT NULL,
+    cree_le TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE raccourcis (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    texte TEXT NOT NULL,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    indice INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE promotions (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT,
+    debut TEXT NOT NULL,
+    fin TEXT NOT NULL,
+    categorie TEXT NOT NULL DEFAULT '*',      -- * toutes, D détail, G gros
+    article_vendu_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    qte_vendue REAL NOT NULL,
+    article_offert_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    qte_offerte REAL NOT NULL
+  );
+
+  INSERT INTO tiers (code, type, nom_fr, nom_ar) VALUES ('COMPTOIR', 'C', 'Client comptoir', 'زبون الصندوق');
+  INSERT INTO parametres (cle, valeur) VALUES
+    ('tiers_comptoir_id', CAST((SELECT id FROM tiers WHERE code = 'COMPTOIR') AS TEXT)),
+    ('pos_modif_prix', '0'),
+    ('fidelite_dinars_par_point', '0'),
+    ('fidelite_valeur_point', '1'),
+    ('ticket_pied', 'Merci de votre visite');
+  `,
+  // --- v0.2.1 : la remise globale suit la vente mise en attente ---
+  `
+  ALTER TABLE ventes_attente ADD COLUMN remise_pct REAL NOT NULL DEFAULT 0;
+  `,
 ];

@@ -102,3 +102,67 @@ button.icone { border: 0; background: transparent; padding: 4px 8px; font-size: 
   .lateral button { white-space: nowrap; }
   .principal { padding: 12px; }
 }
+
+/* ---------- Point de vente tactile ---------- */
+button.gros { min-height: 52px; font-size: 16px; padding: 10px 18px; }
+.caisse-ouverture { max-width: 380px; margin: 8vh auto; display: grid; gap: 16px; }
+.caisse { display: grid; grid-template-columns: minmax(340px, 42%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; height: calc(100vh - 40px); }
+.caisse-barre { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.caisse-barre .fin { margin-inline-start: auto; display: flex; gap: 8px; }
+.caisse-ticket, .caisse-catalogue { background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.client-btn { text-align: start; min-height: 46px; }
+.ticket-lignes { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.vide-ticket { color: var(--doux); text-align: center; padding: 24px; }
+.ticket-ligne { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--bord); }
+.ticket-ligne.offert { color: var(--ok); }
+.ticket-ligne .nom { display: grid; font-weight: 600; }
+.ticket-ligne .nom small { color: var(--doux); font-weight: 400; }
+.ticket-ligne .qte { display: flex; align-items: center; gap: 4px; }
+.ticket-ligne .qte button { min-width: 44px; min-height: 44px; font-size: 20px; padding: 0; }
+.ticket-ligne .qte .valeur { min-width: 56px; font-size: 16px; font-weight: 600; }
+.ticket-ligne .qte-fixe, .ticket-ligne .montant { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 80px; text-align: end; }
+.ticket-ligne .actions { display: flex; }
+.ticket-ligne .actions button { min-width: 40px; min-height: 40px; }
+.ticket-total { display: grid; gap: 4px; border-top: 2px solid var(--texte); padding-top: 8px; }
+.ticket-total .grand { display: flex; justify-content: space-between; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ticket-total .sous { display: flex; justify-content: space-between; color: var(--doux); }
+.ticket-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ticket-actions button { min-height: 52px; }
+.ticket-actions .payer { grid-column: 1 / -1; min-height: 68px; font-size: 22px; font-weight: 700; }
+.recherche-pos { display: flex; gap: 8px; }
+.recherche-pos input { min-height: 50px; font-size: 18px; }
+.raccourcis { display: flex; flex-wrap: wrap; gap: 8px; }
+.raccourci { min-height: 48px; font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, var(--carte)); }
+.raccourci.edition.actif { background: var(--accent); color: var(--accent-t); }
+.grille-articles { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; }
+.carte-article { min-height: 96px; display: grid; gap: 2px; align-content: space-between; text-align: start; padding: 10px; }
+.carte-article .nom { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.carte-article .prix { font-size: 18px; font-weight: 700; color: var(--accent); }
+.carte-article small { color: var(--doux); }
+.carte-article.rupture { opacity: .55; }
+.pave { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pave button { min-height: 62px; font-size: 22px; }
+.afficheur { font-size: 34px; font-weight: 700; text-align: end; padding: 10px 14px; border: 1px solid var(--bord); border-radius: 8px; font-variant-numeric: tabular-nums; min-height: 64px; }
+.paiement { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.paiement-gauche, .paiement-droite { display: grid; gap: 10px; align-content: start; }
+.paiement .rapides { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.paiement .rapides button { min-height: 48px; }
+.recap { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.recap.fort { font-size: 22px; font-weight: 700; }
+.recap.neg strong { color: var(--alerte); }
+.payer { min-height: 68px; font-size: 22px; font-weight: 700; }
+.succes { text-align: center; display: grid; gap: 6px; padding: 10px 0; }
+.rendu-label { color: var(--doux); } .rendu-valeur { font-size: 54px; font-weight: 800; color: var(--ok); }
+.ligne-liste { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.liste-clients { display: grid; gap: 8px; max-height: 50vh; overflow: auto; }
+.bilan { display: grid; }
+@media (max-width: 900px) { .caisse { grid-template-columns: 1fr; height: auto; } .paiement { grid-template-columns: 1fr; } .grille-articles { max-height: 50vh; } }
+
+/* Ticket de caisse 80 mm */
+.impression.ticket { font-family: 'Courier New', monospace; width: 72mm; font-size: 11px; page: ticket; }
+.impression.ticket h1 { font-size: 14px; text-align: center; }
+.impression.ticket .lg { display: flex; justify-content: space-between; gap: 8px; border: 0; }
+.impression.ticket .fort { font-weight: 700; font-size: 13px; }
+.impression.ticket .centre { text-align: center; }
+.impression.ticket hr { border: 0; border-top: 1px dashed #000; }
+@media print { @page ticket { size: 80mm auto; margin: 3mm; } }

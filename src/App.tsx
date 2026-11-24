@@ -3,6 +3,7 @@ import { appel } from './api';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
 import Articles from './pages/Articles';
+import Caisse from './pages/Caisse';
 import Documents from './pages/Documents';
 import Parametres from './pages/Parametres';
 import Stock from './pages/Stock';
@@ -11,7 +12,7 @@ import Tresorerie from './pages/Tresorerie';
 import { Erreur, msg } from './ui';
 
 type User = { id: number; login: string; nom?: string; role: string };
-type Page = 'accueil' | 'ventes' | 'achats' | 'articles' | 'clients' | 'fournisseurs' | 'stock' | 'tresorerie' | 'parametres';
+type Page = 'accueil' | 'caisse' | 'ventes' | 'achats' | 'articles' | 'clients' | 'fournisseurs' | 'stock' | 'tresorerie' | 'parametres';
 
 const lire = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const ecrire = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignoré */ } };
@@ -57,12 +58,13 @@ function Connexion({ onUser }: { onUser: (u: User) => void }) {
 }
 
 const MENU: { page: Page; cle: string; roles: string[] }[] = [
-  { page: 'accueil', cle: 'accueil', roles: ['*'] },
-  { page: 'ventes', cle: 'ventes', roles: ['admin', 'ventes'] },
+  { page: 'accueil', cle: 'accueil', roles: ['admin', 'ventes', 'achats', 'tresorerie'] },
+  { page: 'caisse', cle: 'caisse_pos', roles: ['admin', 'ventes', 'caissier'] },
+  { page: 'ventes', cle: 'ventes', roles: ['admin', 'ventes', 'caissier'] },
   { page: 'achats', cle: 'achats', roles: ['admin', 'achats', 'stock'] },
-  { page: 'clients', cle: 'clients', roles: ['admin', 'ventes', 'tresorerie'] },
+  { page: 'clients', cle: 'clients', roles: ['admin', 'ventes', 'tresorerie', 'caissier'] },
   { page: 'fournisseurs', cle: 'fournisseurs', roles: ['admin', 'achats', 'tresorerie'] },
-  { page: 'articles', cle: 'articles', roles: ['admin', 'ventes', 'achats', 'stock'] },
+  { page: 'articles', cle: 'articles', roles: ['admin', 'ventes', 'achats', 'stock', 'caissier'] },
   { page: 'stock', cle: 'stock', roles: ['admin', 'ventes', 'stock'] },
   { page: 'tresorerie', cle: 'tresorerie', roles: ['admin', 'ventes', 'tresorerie'] },
   { page: 'parametres', cle: 'parametres', roles: ['*'] },
@@ -70,7 +72,7 @@ const MENU: { page: Page; cle: string; roles: string[] }[] = [
 
 function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () => void; theme: string; setTheme: (t: string) => void }) {
   const t = useT();
-  const [page, setPage] = useState<Page>('accueil');
+  const [page, setPage] = useState<Page>(['caissier', 'stock'].includes(user.role) ? (user.role === 'caissier' ? 'caisse' : 'stock') : 'accueil');
   const menu = MENU.filter((m) => m.roles.includes('*') || m.roles.includes(user.role));
   return (
     <div className="appli">
@@ -83,6 +85,7 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
       </nav>
       <main className="principal">
         {page === 'accueil' && <Accueil />}
+        {page === 'caisse' && <Caisse role={user.role} />}
         {page === 'ventes' && <Documents domaine="V" />}
         {page === 'achats' && <Documents domaine="A" />}
         {page === 'clients' && <Tiers genre="C" />}

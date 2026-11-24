@@ -15,15 +15,19 @@ export function verifMdp(mdp, stocke) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Exécute fn dans une transaction ; annule tout en cas d'erreur. */
+let compteurPoints = 0;
+
+/** Exécute fn dans une transaction (imbriquable : un point de sauvegarde sert si une transaction est déjà ouverte). */
 export function transaction(db, fn) {
-  db.exec('BEGIN');
+  const imbrique = db.isTransaction;
+  const nom = `sp${++compteurPoints}`;
+  db.exec(imbrique ? `SAVEPOINT ${nom}` : 'BEGIN');
   try {
     const r = fn();
-    db.exec('COMMIT');
+    db.exec(imbrique ? `RELEASE ${nom}` : 'COMMIT');
     return r;
   } catch (e) {
-    db.exec('ROLLBACK');
+    db.exec(imbrique ? `ROLLBACK TO ${nom}; RELEASE ${nom}` : 'ROLLBACK');
     throw e;
   }
 }

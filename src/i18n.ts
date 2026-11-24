@@ -129,6 +129,58 @@ const D: Record<string, Entree> = {
   date_du: { fr: 'Du', ar: 'من' },
   date_au: { fr: 'Au', ar: 'إلى' },
   imprime_le: { fr: 'Imprimé le', ar: 'طبع في' },
+  caisse_pos: { fr: 'Caisse', ar: 'نقطة البيع' },
+  ouvrir_caisse: { fr: 'Ouvrir la caisse', ar: 'فتح الصندوق' },
+  fond_caisse: { fr: 'Fond de caisse', ar: 'رصيد الصندوق الابتدائي' },
+  cloturer: { fr: 'Clôturer la caisse', ar: 'إغلاق الصندوق' },
+  bilan: { fr: 'Bilan de caisse', ar: 'كشف الصندوق' },
+  payer: { fr: 'PAYER', ar: 'الدفع' },
+  attente: { fr: 'Mettre en attente', ar: 'تعليق' },
+  reprendre: { fr: 'Reprendre', ar: 'استرجاع' },
+  vider: { fr: 'Annuler la vente', ar: 'إلغاء البيع' },
+  client: { fr: 'Client', ar: 'الزبون' },
+  comptoir: { fr: 'Client comptoir', ar: 'زبون الصندوق' },
+  total_ttc: { fr: 'TOTAL TTC', ar: 'المجموع شامل الرسم' },
+  recu: { fr: 'Reçu', ar: 'المبلغ المستلم' },
+  rendu: { fr: 'Rendu', ar: 'الباقي للزبون' },
+  exact: { fr: 'Exact', ar: 'المبلغ بالضبط' },
+  ajouter_paiement: { fr: 'Ajouter ce paiement', ar: 'إضافة الدفعة' },
+  points: { fr: 'Points', ar: 'النقاط' },
+  points_utiliser: { fr: 'Points à utiliser', ar: 'نقاط للاستعمال' },
+  points_gagnes: { fr: 'Points gagnés', ar: 'نقاط مكتسبة' },
+  nouvelle_vente: { fr: 'Nouvelle vente', ar: 'بيع جديد' },
+  scanner: { fr: 'Scanner ou rechercher un article…', ar: 'امسح أو ابحث عن منتج…' },
+  raccourcis: { fr: 'Raccourcis', ar: 'اختصارات' },
+  editer_raccourcis: { fr: 'Modifier les raccourcis', ar: 'تعديل الاختصارات' },
+  tickets_recents: { fr: 'Derniers tickets', ar: 'آخر التذاكر' },
+  annuler_ticket: { fr: 'Annuler le ticket', ar: 'إلغاء التذكرة' },
+  ticket_annule: { fr: 'Annulé', ar: 'ملغاة' },
+  especes_comptees: { fr: 'Espèces comptées', ar: 'النقد المعدود' },
+  especes_attendues: { fr: 'Espèces attendues', ar: 'النقد المنتظر' },
+  ecart: { fr: 'Écart', ar: 'الفارق' },
+  tickets: { fr: 'Tickets', ar: 'التذاكر' },
+  ca: { fr: 'Chiffre d\'affaires', ar: 'رقم الأعمال' },
+  repere: { fr: 'Repère (ex. : dame au manteau rouge)', ar: 'علامة تذكيرية' },
+  offert: { fr: 'offert', ar: 'مجاني' },
+  credit_client: { fr: 'Valider à crédit', ar: 'تأكيد بالدين' },
+  valider_vente: { fr: 'Valider la vente', ar: 'تأكيد البيع' },
+  reste_a_payer: { fr: 'Reste à payer', ar: 'المتبقي للدفع' },
+  promotions: { fr: 'Promotions', ar: 'العروض الترويجية' },
+  achetes: { fr: 'Achetés', ar: 'المشترى' },
+  offerts: { fr: 'Offerts', ar: 'المجاني' },
+  periode: { fr: 'Période', ar: 'الفترة' },
+  debut: { fr: 'Début', ar: 'البداية' },
+  fin: { fr: 'Fin', ar: 'النهاية' },
+  modif_prix_pos: { fr: 'Autoriser la modification du prix en caisse', ar: 'السماح بتعديل السعر في الصندوق' },
+  dinars_par_point: { fr: 'Dinars dépensés pour 1 point (0 = pas de fidélité)', ar: 'دينار مقابل نقطة واحدة (0 = بدون ولاء)' },
+  valeur_point: { fr: 'Valeur d\'un point (en dinars)', ar: 'قيمة النقطة (بالدينار)' },
+  pied_ticket: { fr: 'Message en bas du ticket', ar: 'رسالة أسفل التذكرة' },
+  prix_modifie: { fr: 'Prix TTC', ar: 'السعر شامل الرسم' },
+  fermer_sans: { fr: 'Fermer', ar: 'إغلاق' },
+  oui: { fr: 'Oui', ar: 'نعم' },
+  tous: { fr: 'Tous', ar: 'الكل' },
+  stock_court: { fr: 'Stock', ar: 'المخزون' },
+  ticket_caisse: { fr: 'Ticket de caisse', ar: 'تذكرة الصندوق' },
 };
 
 export const Ctx = createContext<{ langue: Langue; setLangue: (l: Langue) => void }>({ langue: 'fr', setLangue: () => {} });
@@ -140,8 +192,8 @@ export function useT() {
 }
 
 export const nomDoc = (domaine: 'V' | 'A', type: string, langue: Langue): string => {
-  const fr: Record<string, string> = { DV: 'Devis', CV: 'Commande client', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', DA: 'Demande de prix', CA: 'Commande fournisseur', BR: 'Bon de réception', FF: 'Facture fournisseur', AF: 'Avoir fournisseur' };
-  const ar: Record<string, string> = { DV: 'عرض سعر', CV: 'طلبية زبون', BL: 'وصل تسليم', FA: 'فاتورة', AV: 'إشعار دائن', DA: 'طلب أسعار', CA: 'طلبية مورد', BR: 'وصل استلام', FF: 'فاتورة مورد', AF: 'إشعار دائن مورد' };
+  const fr: Record<string, string> = { DV: 'Devis', CV: 'Commande client', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse', DA: 'Demande de prix', CA: 'Commande fournisseur', BR: 'Bon de réception', FF: 'Facture fournisseur', AF: 'Avoir fournisseur' };
+  const ar: Record<string, string> = { DV: 'عرض سعر', CV: 'طلبية زبون', BL: 'وصل تسليم', FA: 'فاتورة', AV: 'إشعار دائن', TK: 'تذكرة صندوق', DA: 'طلب أسعار', CA: 'طلبية مورد', BR: 'وصل استلام', FF: 'فاتورة مورد', AF: 'إشعار دائن مورد' };
   void domaine;
   return (langue === 'ar' ? ar : fr)[type] ?? type;
 };

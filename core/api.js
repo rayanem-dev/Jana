@@ -1,23 +1,25 @@
 // Logique métier de GestionCommerciale. Indépendante d'Electron : l'application de bureau
 // l'appelle par IPC, et une version en ligne pourra l'exposer telle quelle par HTTP.
 import { hashMdp, verifMdp, transaction } from './db.js';
+import { creerCaisse } from './caisse.js';
 
 export const TYPES = {
-  V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir' },
+  V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
   A: { DA: 'Demande de prix', CA: 'Commande', BR: 'Bon de réception', FF: 'Facture fournisseur', AF: 'Avoir fournisseur' },
 };
 // Effet sur le stock : +1 entrée, -1 sortie, 0 aucun.
-const EFFET_STOCK = { BL: -1, FA: -1, AV: +1, BR: +1, FF: +1, AF: -1 };
+const EFFET_STOCK = { TK: -1, BL: -1, FA: -1, AV: +1, BR: +1, FF: +1, AF: -1 };
 // Types dont le montant s'ajoute à la dette du tiers (avoirs en négatif) ; 0 = sans incidence comptable.
-const SIGNE_SOLDE = { FA: 1, BL: 1, AV: -1, FF: 1, BR: 1, AF: -1 };
-const PREFIXE = { DV: 'DV', CV: 'CV', BL: 'BL', FA: 'FA', AV: 'AV', DA: 'DA', CA: 'CA', BR: 'BR', FF: 'FF', AF: 'AF' };
+const SIGNE_SOLDE = { TK: 1, FA: 1, BL: 1, AV: -1, FF: 1, BR: 1, AF: -1 };
+const PREFIXE = { TK: 'TK', DV: 'DV', CV: 'CV', BL: 'BL', FA: 'FA', AV: 'AV', DA: 'DA', CA: 'CA', BR: 'BR', FF: 'FF', AF: 'AF' };
 // Transformations autorisées (document d'origine -> documents qu'on peut en tirer).
-const SUITES = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA: ['AV'], DA: ['CA'], CA: ['BR', 'FF'], BR: ['FF', 'AF'], FF: ['AF'] };
+const SUITES = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA: ['AV'], TK: ['AV'], DA: ['CA'], CA: ['BR', 'FF'], BR: ['FF', 'AF'], FF: ['AF'] };
 const ROLES_MODULES = {
   admin: ['*'],
-  ventes: ['ventes', 'articles', 'tiers', 'stock:lecture', 'tresorerie'],
-  achats: ['achats', 'articles', 'tiers', 'stock:lecture'],
-  tresorerie: ['tresorerie', 'tiers:lecture'],
+  ventes: ['ventes', 'articles', 'tiers', 'stock:lecture', 'tresorerie', 'caisse', 'tableau'],
+  caissier: ['ventes', 'caisse', 'articles:lecture', 'tiers', 'stock:lecture'],
+  achats: ['achats', 'articles', 'tiers', 'stock:lecture', 'tableau'],
+  tresorerie: ['tresorerie', 'tiers:lecture', 'tableau'],
   stock: ['stock', 'articles', 'achats:lecture'],
 };
 
@@ -55,6 +57,7 @@ export function creerApi(db) {
 
   function autoriser(user, module, ecriture = false) {
     if (!user) erreur('Non connecté');
+    if (module === 'accueil') return; // consultations de base ouvertes à tout utilisateur connecté
     const m = ROLES_MODULES[user.role] || [];
     if (m.includes('*') || m.includes(module)) return;
     if (!ecriture && m.includes(`${module}:lecture`)) return;
@@ -135,7 +138,7 @@ export function creerApi(db) {
     parametres_publics: (_a, user) => {
       autoriser(user, 'accueil');
       const p = params();
-      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif'].includes(k)));
+      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif', 'pos_modif_prix', 'tiers_comptoir_id', 'ticket_pied', 'fidelite_dinars_par_point', 'fidelite_valeur_point'].includes(k)));
     },
     parametres_lire: (_a, user) => { autoriser(user, 'parametres'); return params(); },
     parametres_ecrire(data, user) {
@@ -155,12 +158,12 @@ export function creerApi(db) {
       if (!String(login || '').trim()) erreur('Identifiant obligatoire');
       if (!ROLES_MODULES[role]) erreur('Profil inconnu');
       if (id) {
-        run('UPDATE users SET login = ?, nom = ?, role = ?, actif = ? WHERE id = ?', login, nom, role, actif ? 1 : 0, id);
+        run('UPDATE users SET login = ?, nom = ?, role = ?, actif = ? WHERE id = ?', login, nom ?? null, role, actif ? 1 : 0, id);
         if (mdp) run('UPDATE users SET mdp = ? WHERE id = ?', hashMdp(mdp), id);
         return id;
       }
       if (!mdp) erreur('Mot de passe obligatoire');
-      return Number(run('INSERT INTO users (login, mdp, nom, role, actif) VALUES (?,?,?,?,?)', login, hashMdp(mdp), nom, role, actif ? 1 : 0).lastInsertRowid);
+      return Number(run('INSERT INTO users (login, mdp, nom, role, actif) VALUES (?,?,?,?,?)', login, hashMdp(mdp), nom ?? null, role, actif ? 1 : 0).lastInsertRowid);
     },
     users_changer_mdp({ ancien, nouveau }, user) {
       autoriser(user, 'accueil');
@@ -213,7 +216,7 @@ export function creerApi(db) {
       let facture = 0;
       // Une facture issue d'un BL ne doit pas doubler le BL : on ne compte que les documents sans suite facturée.
       const docs = q(`SELECT d.type, d.net_a_payer AS m FROM documents d WHERE d.tiers_id = ? AND d.statut = 'valide'
-        AND d.type IN ('BL','FA','AV','BR','FF','AF')
+        AND d.type IN ('TK','BL','FA','AV','BR','FF','AF')
         AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type IN ('FA','FF'))`, id);
       for (const d of docs) facture += (SIGNE_SOLDE[d.type] || 0) * d.m;
       const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE tiers_id = ? AND sens = 'E'", id).s;
@@ -238,8 +241,8 @@ export function creerApi(db) {
     comptes_enregistrer: (d, user) => enregistrer('comptes', d, user),
     compte_solde({ id }) {
       const c = un('SELECT solde_initial FROM comptes WHERE id = ?', id);
-      const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E'", id).s;
-      const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S'", id).s;
+      const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E' AND mode <> 'P'", id).s;
+      const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S' AND mode <> 'P'", id).s;
       return arrondi(c.solde_initial + e - s);
     },
 
@@ -320,7 +323,7 @@ export function creerApi(db) {
             }
           }
         }
-        if (d.domaine === 'V' && ['BL', 'FA'].includes(d.type)) {
+        if (d.domaine === 'V' && ['TK', 'BL', 'FA'].includes(d.type)) {
           const t = un('SELECT solde_max FROM tiers WHERE id = ?', d.tiers_id);
           if (t.solde_max > 0) {
             const nouveau = api.tiers_solde({ id: d.tiers_id }, user).solde + d.net_a_payer;
@@ -416,14 +419,14 @@ export function creerApi(db) {
     tiers_impayes({ id }, user) {
       autoriser(user, 'tresorerie');
       return api.documents_liste({ tiers_id: id, statut: 'valide' }, { ...user, role: 'admin' })
-        .filter((d) => ['FA', 'FF', 'BL', 'BR'].includes(d.type) && d.reste > 0.001);
+        .filter((d) => ['TK', 'FA', 'FF', 'BL', 'BR'].includes(d.type) && d.reste > 0.001);
     },
     releve_tiers({ id }, user) {
       autoriser(user, 'tiers');
       const t = un('SELECT * FROM tiers WHERE id = ?', id);
       const ev = [];
       if (t.solde_initial) ev.push({ date: '0000-00-00', libelle: 'Solde initial', debit: t.solde_initial > 0 ? t.solde_initial : 0, credit: t.solde_initial < 0 ? -t.solde_initial : 0 });
-      for (const d of q("SELECT * FROM documents WHERE tiers_id = ? AND statut = 'valide' AND type IN ('BL','FA','AV','BR','FF','AF') ORDER BY date, id", id)) {
+      for (const d of q("SELECT * FROM documents WHERE tiers_id = ? AND statut = 'valide' AND type IN ('TK','BL','FA','AV','BR','FF','AF') ORDER BY date, id", id)) {
         const s = SIGNE_SOLDE[d.type];
         ev.push({ date: d.date, libelle: `${TYPES[d.domaine][d.type]} ${d.ref}`, debit: s > 0 ? d.net_a_payer : 0, credit: s < 0 ? d.net_a_payer : 0 });
       }
@@ -474,7 +477,7 @@ export function creerApi(db) {
 
     // ---------- Tableau de bord ----------
     tableau_de_bord(_a, user) {
-      autoriser(user, 'accueil');
+      autoriser(user, 'tableau');
       const mois = aujourdhui().slice(0, 7);
       // Un bon (BL/BR) déjà facturé n'est pas compté deux fois : on ne garde que les documents sans suite facturée validée.
       const somme = (types, domaine) => un(`SELECT COALESCE(SUM(total_ht * CASE WHEN type IN ('AV','AF') THEN -1 ELSE 1 END),0) AS s FROM documents d
@@ -499,5 +502,6 @@ export function creerApi(db) {
       };
     },
   };
+  Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc }));
   return api;
 }

@@ -1,6 +1,6 @@
 # GestionCommerciale
 
-Logiciel de gestion commerciale pour Windows : articles, clients et fournisseurs, devis / commandes / bons / factures / avoirs, achats, stock multi-dépôts, trésorerie (caisse et banque), règlements affectés aux factures, tableau de bord, impression (A4 et PDF), interface en français et en arabe (de droite à gauche), thème clair ou sombre.
+Logiciel de gestion commerciale pour Windows : articles, clients et fournisseurs, devis / commandes / bons / factures / avoirs, achats, stock multi-dépôts, trésorerie (caisse et banque), règlements affectés aux factures, **point de vente tactile**, tableau de bord, impression (A4, ticket 80 mm et PDF), interface en français et en arabe (de droite à gauche), thème clair ou sombre.
 
 Reconstruction d'un ancien logiciel Delphi / Firebird (« Logicom ») dont le code source était perdu : le modèle de données a été relevé dans la base fournie (`docs/analyse/schema-original-firebird.sql`, 138 tables), le comportement a été réécrit.
 
@@ -41,6 +41,14 @@ npm run dist        # installateur Windows (à lancer sous Windows, sinon voir l
 - Stock négatif refusé à la vente (option dans les paramètres), plafond de crédit par client, inventaire et transferts entre dépôts.
 - Profils : `admin`, `ventes`, `achats`, `tresorerie`, `stock` (droits vérifiés dans le noyau, pas seulement dans l'interface).
 
+## Point de vente (v0.2)
+
+Page **Caisse** (profil `caissier`, `ventes` ou `admin`) : ouverture de caisse avec fond, scan de code-barres (Entrée), tuiles d'articles par famille, raccourcis par utilisateur, quantités tactiles, remise, client comptoir ou client identifié, vente mise en attente puis reprise, paiement au pavé numérique (espèces avec rendu, carte, chèque, virement, paiements mixtes, vente à crédit pour un client identifié), promotions « X achetés = Y offerts », points de fidélité gagnés puis utilisés en paiement, ticket 80 mm, annulation de ticket par un responsable (avoir + remboursement), bilan « X » et clôture avec écart.
+
+- Les règles (prix, promotions, points, paiements, droits) sont dans `core/caisse.js`, testées dans `test/caisse.test.js`. Le prix ne peut être modifié en caisse que par un administrateur, ou si le réglage est activé.
+- Réglages : Paramètres → fidélité, modification de prix, pied de ticket, promotions.
+- Raccourcis clavier : F2 payer, F4 mettre en attente.
+
 ## Pas encore repris de l'ancien logiciel
 
-Point de vente / caisse tactile, fidélité, numéros de série, colisage et lots, charges et affaires, états personnalisés (`.frf`), import CSV, multi-postes réseau, transferts avec succursales. Voir `REPRISE.md`.
+Abonnements, numéros de série, colisage et lots, charges et affaires, états personnalisés (`.frf`), import CSV, multi-postes réseau, transferts avec succursales, afficheur client et tiroir-caisse (ports série). Voir `REPRISE.md`.
