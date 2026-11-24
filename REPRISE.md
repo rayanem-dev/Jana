@@ -7,6 +7,7 @@ Langue : français (réponses et messages de commit).
 - v0.1 : noyau, interface, Electron, workflow Windows. v0.2 : point de vente tactile. **v0.3 : lots 1, 2 et 3** (voir README : prix et marges, CMP, fidélité d'origine, échange, échéancier, clôtures, droits fins, modules activables, lots et péremption, séries, kits, douane, export comptable, étiquettes, réseau multi-postes) et habillage **Jana** (nom, logo, icône, installateur `Jana-Setup-x.y.z.exe`).
 - 61 tests du noyau et du serveur ; parcours navigateur complet ; application Electron (Linux) vérifiée, réseau multi-postes compris. **Aucun installateur n'a été compilé pour la v0.3** (demande du propriétaire) : les commits des lots portent `[skip ci]`. Pour compiler : pousser un commit sans `[skip ci]`, ou lancer le workflow à la main.
 - Le dossier des données Windows est maintenant `%APPDATA%\Jana` (ancien : `GestionCommerciale`). Choix du propriétaire : pas de migration.
+- Suite prévue : voir `docs/FEUILLE-DE-ROUTE.md` (poste client, licence, matériel, essai).
 - Sources d'analyse : captures du logiciel d'origine (menus, fiches tiers, articles, paramètres, point de vente), bases Firebird 2021 / démo / 2017. La table `DOSSIERS` (2017) liste les modules activables de l'original (lots, séries, kits, balance, fidélité, multi-caisses, échéancier…) : c'est le modèle de nos modules activables. Les données de licence qu'elle contient n'ont pas été reprises.
 
 ## Reste à faire, par priorité

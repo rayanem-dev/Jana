@@ -1,0 +1,48 @@
+# Feuille de route : poste client, licence, matériel (arrêtée avec le propriétaire, novembre 2026)
+
+Statut : **décisions prises, rien n'est encore codé.** Le noyau (lots 1 à 3, v0.3) est fait ; ce document décrit la suite.
+
+## Décisions arrêtées
+
+**Produit.** Un seul logiciel, **Jana** (pas d'éditions) ; tous les modules sont actifs par défaut et se désactivent dans Paramètres → Modules.
+
+**Installation et postes.**
+- Un installateur pour tous ; n'importe qui peut installer. Les droits s'appliquent à la connexion (identifiant + mot de passe).
+- Au premier démarrage : « nouveau magasin (principal) » ou « poste d'un magasin existant ».
+- Nouveau magasin : assistant (nom du magasin, compte administrateur avec son propre mot de passe). **Supprimer l'ancien `admin` / `admin` par défaut.**
+- Poste : il **cherche seul le serveur** sur le réseau local et s'y connecte, **sans code de poste**. S'il trouve plusieurs serveurs, il affiche les noms de magasin ; sinon saisie manuelle de l'adresse.
+- **Places** selon la licence ; le PC principal et un poste bureau ou stock comptent chacun comme un poste.
+- Un poste garde sa place. Quand toutes les places sont prises et qu'un nouveau PC arrive, il remplace automatiquement un poste **absent depuis plus de 2 heures** (réglable de 1 à 72 h). Le même nom d'ordinateur reprend d'abord sa propre place. L'administrateur peut **libérer une place tout de suite** et **réserver** des places (jamais remplacées ; le principal l'est toujours).
+- Réglage « accepter les nouveaux postes automatiquement » (actif par défaut). **Journal** de chaque arrivée et remplacement. Un poste remplacé voit un message clair.
+- Un seul serveur pour le moment. Vendre si le serveur tombe : plus tard (phase F).
+
+**Sécurité.** Échange **chiffré** (HTTPS, certificat du serveur épinglé par les postes, sans avertissement de navigateur). Limite d'essais de connexion conservée. Conseil : Wi-Fi des clients séparé du réseau des caisses. Accès navigateur conservé mais secondaire (désactivable).
+
+**Licence.** Abonnement par nombre de postes (packs), vérification en ligne une fois par jour ; tolérance courte sans Internet (7 jours par défaut, réglable côté service). Licence signée (clé publique dans Jana, clé secrète chez JawlaDev), liée au PC principal, réactivation depuis le panneau d'administration. Le propriétaire écrit lui-même le service de licences (PHP + MySQL, dépôt JawlaDev) ; on lui fournira le contrat d'API. Le service ne reçoit aucune donnée commerciale.
+
+**Mises à jour.** Le serveur reçoit la mise à jour ; chaque poste la **télécharge depuis le serveur** au lancement (pas d'Internet nécessaire aux postes). Un poste de version différente est refusé avec un message clair.
+
+**Signature de l'installateur.** Pas de certificat pour l'instant (avertissement Windows accepté, à acheter quand les ventes le justifieront).
+
+**Protection du logiciel** (retenues) : intégrité des fichiers vérifiée au démarrage et mode développeur interdit (fusibles Electron) ; **installateur d'essai fabriqué à part** (sans sauvegarde, export ni partage) ; détection du retour en arrière de l'horloge ; surveillance côté service (même licence sur deux PC ou deux villes). Options plus tard : brouillage du code de licence, chiffrement de la base par une clé de licence.
+
+**Version d'essai.** Installateur à télécharger, sans clé de licence : base remise à zéro **toutes les 20 minutes** (données de démonstration aux dates du jour), compte à rebours visible, avertissement 2 minutes avant, « ESSAI » sur les impressions. Non utilisable pour travailler. La vitrine propose le téléchargement.
+
+**Matériel** (priorité dans cet ordre) : imprimante ticket thermique 80 mm avec tiroir-caisse relié à l'imprimante (Xprinter, Epson TM-T20) ; imprimante A4 (Canon LBP6000) ; afficheur client ; balance (Rongta RLS 1100 et semblables). Réglage **imprimante par type de document** : ticket, document A4, étiquettes. Boutons de test (impression, tiroir, afficheur) pour valider chaque installation. Le matériel ne peut pas être testé en développement : il faut un banc d'essai ou le technicien. À fournir : modèle d'imprimante à étiquettes (langage TSPL ou ZPL), modèles de lecteurs et de balances.
+
+## Phases
+
+| Phase | Contenu | Dépend de |
+|---|---|---|
+| **A. Rôles** | Assistant de premier démarrage, rôle principal / poste, suppression de `admin`/`admin`, recherche du serveur, messages si injoignable | — |
+| **B. Postes** | Places, remplacement des absents, réservation, journal, chiffrement avec certificat épinglé, contrôle de version, mise à jour depuis le serveur | A |
+| **C. Matériel** | Imprimantes par type de document, impression directe du ticket, tiroir, boutons de test ; puis afficheur et balance | modèles réels |
+| **D. Fiabilité** | Sauvegarde automatique quotidienne (30 copies conservées) | — |
+| **E. Licence et essai** | Licence signée, vérification quotidienne, tolérance, fusibles et contrôles anti-contournement, installateur d'essai | service de licences (propriétaire) |
+| **F. Plus tard** | Continuer à vendre si le serveur tombe, puis resynchroniser ; chiffrement de la base ; signature de l'installateur | — |
+
+## Reste à trancher
+- Paliers et prix des packs (affaire commerciale du propriétaire).
+- Modèle d'imprimante à étiquettes, de lecteur de codes-barres, de balance.
+- Durée de tolérance sans Internet (7 jours proposés).
+- Contrat d'API du service de licences (à rédiger avant la phase E).
