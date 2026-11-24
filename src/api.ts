@@ -1,4 +1,6 @@
 // Appel de l'API : par IPC dans l'application de bureau (window.gc), par HTTP sinon (navigateur / version en ligne).
+export type Reseau = { actif: boolean; port: number; urls: string[]; erreur?: string };
+
 declare global {
   interface Window {
     gc?: {
@@ -6,6 +8,7 @@ declare global {
       sauvegarder: () => Promise<{ ok?: boolean; fichier?: string; erreur?: string }>;
       imprimer: () => Promise<boolean>;
       pdf: (nom: string) => Promise<{ ok?: boolean; fichier?: string }>;
+      reseau: { etat: () => Promise<Reseau>; demarrer: (port?: number) => Promise<Reseau>; arreter: () => Promise<Reseau> };
     };
   }
 }

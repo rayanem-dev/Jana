@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useT } from './i18n';
 
 export const fmt = (n: number | null | undefined, d = 2) =>
@@ -66,3 +66,16 @@ export function useCharge<T>(f: () => Promise<T>, deps: unknown[], initial: T): 
   }, [...deps, n]);
   return [v, () => setN((x) => x + 1), err];
 }
+
+/** Modules activés (éditions Jana / Bayan) et droits de l'utilisateur, fournis par App. */
+export const AppCtx = createContext<{ modules: string[]; droits: Record<string, boolean> }>({ modules: [], droits: {} });
+export const useModule = (nom: string) => useContext(AppCtx).modules.includes(nom);
+export const useDroit = (nom: string) => !!useContext(AppCtx).droits[nom];
+
+export function Onglets({ liste, actif, onChange }: { liste: { cle: string; titre: string }[]; actif: string; onChange: (c: string) => void }) {
+  return <div className="onglets" role="tablist">{liste.map((o) => <button key={o.cle} role="tab" aria-selected={o.cle === actif} className={o.cle === actif ? 'actif' : ''} onClick={() => onChange(o.cle)}>{o.titre}</button>)}</div>;
+}
+
+export const Case = ({ valeur, onChange, label }: { valeur: unknown; onChange: (v: number) => void; label: string }) => (
+  <Champ label={label}><input type="checkbox" checked={!!valeur} onChange={(e) => onChange(e.target.checked ? 1 : 0)} /></Champ>
+);

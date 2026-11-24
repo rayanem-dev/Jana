@@ -166,3 +166,9 @@ button.gros { min-height: 52px; font-size: 16px; padding: 10px 18px; }
 .impression.ticket .centre { text-align: center; }
 .impression.ticket hr { border: 0; border-top: 1px dashed #000; }
 @media print { @page ticket { size: 80mm auto; margin: 3mm; } }
+
+/* Modèles d'impression des documents */
+.impression.modele2 { font-size: 12px; }
+.impression.modele2 table th, .impression.modele2 table td { padding: 2px 6px; }
+.impression.modele3 .signatures { display: flex; justify-content: space-between; margin-top: 40px; }
+.impression.modele3 .signatures div { width: 40%; border-top: 1px solid #000; text-align: center; padding-top: 6px; }

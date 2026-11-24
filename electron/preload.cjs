@@ -4,4 +4,9 @@ contextBridge.exposeInMainWorld('gc', {
   sauvegarder: () => ipcRenderer.invoke('sauvegarder'),
   imprimer: () => ipcRenderer.invoke('imprimer'),
   pdf: (nom) => ipcRenderer.invoke('pdf', nom),
+  reseau: {
+    etat: () => ipcRenderer.invoke('reseau_etat'),
+    demarrer: (port) => ipcRenderer.invoke('reseau_demarrer', port),
+    arreter: () => ipcRenderer.invoke('reseau_arreter'),
+  },
 });

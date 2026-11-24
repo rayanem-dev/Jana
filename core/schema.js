@@ -383,7 +383,7 @@ export const MIGRATIONS = [
 
   INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
     ('periode1', '30'), ('periode2', '60'), ('periode3', '90'),
-    ('modules', '*'), ('edition', 'complet'), ('pos_remise_max', '100'),
+    ('modules', '*'), ('edition', 'complet'), ('modele_facture', '1'), ('pos_remise_max', '100'),
     ('bloquer_perimes', '1'),
     ('compte_achat_ht', '380'), ('compte_achat_tva', '4451'), ('compte_achat_timbre', '4452'), ('compte_achat_ttc', '401'),
     ('compte_vente_ht', '70001'), ('compte_vente_tva', '4454'), ('compte_vente_timbre', '4458'), ('compte_vente_ttc', '411'),

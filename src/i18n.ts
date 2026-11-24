@@ -3,8 +3,9 @@ import { createContext, useContext } from 'react';
 export type Langue = 'fr' | 'ar';
 type Entree = { fr: string; ar: string };
 
-const D: Record<string, Entree> = {
-  app: { fr: 'GestionCommerciale', ar: 'التسيير التجاري' },
+import { D2 } from './i18n2';
+
+const D1: Record<string, Entree> = {
   login: { fr: 'Identifiant', ar: 'اسم المستخدم' },
   mdp: { fr: 'Mot de passe', ar: 'كلمة المرور' },
   connexion: { fr: 'Se connecter', ar: 'دخول' },
@@ -182,6 +183,8 @@ const D: Record<string, Entree> = {
   stock_court: { fr: 'Stock', ar: 'المخزون' },
   ticket_caisse: { fr: 'Ticket de caisse', ar: 'تذكرة الصندوق' },
 };
+
+const D: Record<string, Entree> = { ...D1, ...D2 };
 
 export const Ctx = createContext<{ langue: Langue; setLangue: (l: Langue) => void }>({ langue: 'fr', setLangue: () => {} });
 export const useLangue = () => useContext(Ctx);

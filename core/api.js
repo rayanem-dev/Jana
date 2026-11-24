@@ -155,7 +155,7 @@ export function creerApi(db) {
     parametres_publics: (_a, user) => {
       autoriser(user, 'accueil');
       const p = params();
-      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif', 'pos_modif_prix', 'tiers_comptoir_id', 'ticket_pied', 'fidelite_dinars_par_point', 'fidelite_valeur_point'].includes(k)));
+      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif', 'pos_modif_prix', 'tiers_comptoir_id', 'ticket_pied', 'modele_facture', 'fidelite_val_point', 'fidelite_seuil', 'fidelite_pct', 'pos_manuel', 'pos_remise_max', 'balance_prefixe', 'balance_mode'].includes(k)));
     },
     parametres_lire: (_a, user) => { autoriser(user, 'parametres'); return params(); },
     parametres_ecrire(data, user) {
@@ -213,7 +213,7 @@ export function creerApi(db) {
       autoriser(user, 'tiers');
       const like = `%${recherche}%`;
       const rows = q(`SELECT * FROM tiers WHERE (code LIKE ? OR nom_fr LIKE ? OR nom_ar LIKE ? OR tel LIKE ?)
-        ${type === 'C' ? "AND type IN ('C','CF')" : type === 'F' ? "AND type IN ('F','CF')" : ''} ORDER BY nom_fr LIMIT 1000`, like, like, like, like);
+        ${type === 'C' ? "AND type IN ('C','CF')" : type === 'F' ? "AND type IN ('F','CF')" : type === 'X' ? "AND type IN ('E','R','K')" : ''} ORDER BY nom_fr LIMIT 1000`, like, like, like, like);
       return rows.map((t) => ({ ...t, solde: api.tiers_solde({ id: t.id }, user).solde }));
     },
     tiers_enregistrer: (d, user) => enregistrer('tiers', d, user),

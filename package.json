@@ -1,8 +1,8 @@
 {
-  "name": "gestion-commerciale",
-  "productName": "GestionCommerciale",
-  "version": "0.2.0",
-  "description": "Gestion commerciale : articles, tiers, ventes, achats, stock, trésorerie",
+  "name": "jana",
+  "productName": "Jana",
+  "version": "0.3.0",
+  "description": "Jana : gestion commerciale et caisse pour supérettes et commerces de proximité",
   "private": true,
   "type": "module",
   "main": "electron/main.js",
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test test/core.test.js test/caisse.test.js test/gestion.test.js test/controle.test.js test/avance.test.js",
+    "test": "node --test test/core.test.js test/caisse.test.js test/gestion.test.js test/controle.test.js test/avance.test.js test/serveur.test.js",
     "serveur": "node server/http.js",
     "electron": "npm run build && electron .",
     "dist": "npm run build && electron-builder --win --x64 --publish never"
@@ -29,18 +29,38 @@
     "vite": "^7.0.0"
   },
   "build": {
-    "appId": "dev.rayanem.gestioncommerciale",
-    "productName": "GestionCommerciale",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["dist/**", "electron/**", "core/**", "package.json"],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "appId": "com.jawladev.jana",
+    "productName": "Jana",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "core/**",
+      "server/serveur.js",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "language": "1036"
+      "language": "1036",
+      "shortcutName": "Jana"
     },
-    "artifactName": "GestionCommerciale-Setup-${version}.${ext}"
+    "artifactName": "Jana-Setup-${version}.${ext}"
   }
 }
