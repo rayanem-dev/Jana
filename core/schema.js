@@ -225,4 +225,103 @@ export const MIGRATIONS = [
   `
   ALTER TABLE ventes_attente ADD COLUMN remise_pct REAL NOT NULL DEFAULT 0;
   `,
+
+  // --- v0.3 (lot 1) : prix multi-niveaux, coût moyen pondéré, fiche article et tiers enrichies, fidélité par bons ---
+  `
+  CREATE TABLE marques (id INTEGER PRIMARY KEY, nom TEXT NOT NULL UNIQUE);
+  CREATE TABLE groupes_tiers (id INTEGER PRIMARY KEY, nom TEXT NOT NULL UNIQUE);
+  CREATE TABLE specialites_tiers (id INTEGER PRIMARY KEY, nom TEXT NOT NULL UNIQUE);
+
+  ALTER TABLE familles ADD COLUMN parent_id INTEGER REFERENCES familles(id);
+  ALTER TABLE familles ADD COLUMN commission REAL NOT NULL DEFAULT 0;
+
+  ALTER TABLE articles ADD COLUMN reference2 TEXT;
+  ALTER TABLE articles ADD COLUMN reference3 TEXT;
+  ALTER TABLE articles ADD COLUMN reference4 TEXT;
+  ALTER TABLE articles ADD COLUMN marque_id INTEGER REFERENCES marques(id);
+  ALTER TABLE articles ADD COLUMN poids REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN volume REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN plu TEXT;
+  ALTER TABLE articles ADD COLUMN vente_vrac INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN cartons_seulement INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN prix_p3 REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN prix_p4 REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN prix_negociable INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN prix_variables INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN seuil_p3 REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN seuil_detail REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN seuil_gros REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN prix_auto INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN cmp REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN dernier_prix_achat REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN stock_critique REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN stock_max REAL NOT NULL DEFAULT 0;
+  ALTER TABLE articles ADD COLUMN suivi_stock INTEGER NOT NULL DEFAULT 1;
+
+  ALTER TABLE tiers ADD COLUMN groupe_id INTEGER REFERENCES groupes_tiers(id);
+  ALTER TABLE tiers ADD COLUMN specialite_id INTEGER REFERENCES specialites_tiers(id);
+  ALTER TABLE tiers ADD COLUMN objectif_ca REAL NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN delai_paiement INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN bloquer_apres_jours INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN appeler_avant_jours INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN majoration_marge REAL NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN remise_mode TEXT NOT NULL DEFAULT 'N';
+  ALTER TABLE tiers ADD COLUMN remise_achat REAL NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN inspection TEXT;
+  ALTER TABLE tiers ADD COLUMN resilie INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tiers ADD COLUMN modele_facture INTEGER;
+
+  ALTER TABLE stock_mouvements ADD COLUMN cout REAL;
+  ALTER TABLE lignes ADD COLUMN cout REAL;
+  ALTER TABLE documents ADD COLUMN representant_id INTEGER REFERENCES tiers(id);
+  ALTER TABLE documents ADD COLUMN frais_approche REAL NOT NULL DEFAULT 0;
+  ALTER TABLE documents ADD COLUMN import_douane INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stock_mouvements ADD COLUMN lot_id INTEGER;
+
+  CREATE TABLE codes_barres (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    qte REAL NOT NULL DEFAULT 1,
+    libelle TEXT
+  );
+  CREATE TABLE colisages (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    nom TEXT NOT NULL,
+    qte REAL NOT NULL
+  );
+  CREATE TABLE article_fournisseurs (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    tiers_id INTEGER NOT NULL REFERENCES tiers(id),
+    reference TEXT,
+    prix_achat REAL NOT NULL DEFAULT 0,
+    principal INTEGER NOT NULL DEFAULT 0
+  );
+
+  -- fidélité : 1 point par « fidelite_val_point » dinars ; à « fidelite_seuil » points, un bon d'achat
+  CREATE TABLE bons_achat (
+    id INTEGER PRIMARY KEY,
+    tiers_id INTEGER NOT NULL REFERENCES tiers(id),
+    date TEXT NOT NULL,
+    date_fin TEXT,
+    points INTEGER NOT NULL,
+    montant REAL NOT NULL,
+    consomme INTEGER NOT NULL DEFAULT 0,
+    document_id INTEGER REFERENCES documents(id)
+  );
+  ALTER TABLE reglements ADD COLUMN bon_id INTEGER REFERENCES bons_achat(id);
+
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
+    ('timbre_tranche1', '1'), ('timbre_autres', '1'), ('timbre_plafond', '2500'),
+    ('marge_gros', '15'), ('marge_detail', '25'), ('marge_p3', '12'), ('marge_p4', '20'), ('marge_min', '4'),
+    ('controle_marge_min', '0'),
+    ('fidelite_val_point', '50'), ('fidelite_seuil', '20'), ('fidelite_pct', '2'), ('fidelite_validite', '0'),
+    ('balance_prefixe', '2'), ('balance_mode', 'poids'), ('pos_manuel', '1');
+  UPDATE parametres SET valeur = '0' WHERE cle = 'fidelite_dinars_par_point';
+
+  INSERT INTO articles (code, designation_fr, designation_ar, prix_vente, suivi_stock, actif, unite)
+    VALUES ('DIVERS', 'Article divers', 'منتج متنوع', 0, 0, 1, 'U');
+  `,
 ];

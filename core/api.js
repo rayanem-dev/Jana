@@ -2,6 +2,7 @@
 // l'appelle par IPC, et une version en ligne pourra l'exposer telle quelle par HTTP.
 import { hashMdp, verifMdp, transaction } from './db.js';
 import { creerCaisse } from './caisse.js';
+import { creerGestion } from './gestion.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -14,6 +15,15 @@ const SIGNE_SOLDE = { TK: 1, FA: 1, BL: 1, AV: -1, FF: 1, BR: 1, AF: -1 };
 const PREFIXE = { TK: 'TK', DV: 'DV', CV: 'CV', BL: 'BL', FA: 'FA', AV: 'AV', DA: 'DA', CA: 'CA', BR: 'BR', FF: 'FF', AF: 'AF' };
 // Transformations autorisées (document d'origine -> documents qu'on peut en tirer).
 const SUITES = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA: ['AV'], TK: ['AV'], DA: ['CA'], CA: ['BR', 'FF'], BR: ['FF', 'AF'], FF: ['AF'] };
+// Droits fins par défaut de chaque profil (ajustables par utilisateur : voir core/controle.js).
+export const DROITS_ROLE = {
+  admin: ['*'],
+  ventes: ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute'],
+  caissier: [],
+  achats: ['supprimer_doc'],
+  tresorerie: [],
+  stock: [],
+};
 const ROLES_MODULES = {
   admin: ['*'],
   ventes: ['ventes', 'articles', 'tiers', 'stock:lecture', 'tresorerie', 'caisse', 'tableau'],
@@ -43,8 +53,10 @@ export function calculerTotaux({ lignes, remise_pct = 0, timbre_actif = 0, exone
   const ttc = total_ht + total_tva;
   let timbre = 0;
   if (timbre_actif && ttc > 0) {
-    timbre = Math.min(Math.max(ttc * num(params.timbre_taux, 1) / 100, num(params.timbre_min, 5)), num(params.timbre_max, 2500));
-    timbre = arrondi(timbre);
+    // Droit de timbre par tranche de 100 DA (ou fraction) : 1re tranche, tranches suivantes, minimum et plafond paramétrables.
+    const tranches = Math.ceil(ttc / 100);
+    const brut = num(params.timbre_tranche1, 1) + Math.max(0, tranches - 1) * num(params.timbre_autres, 1);
+    timbre = arrondi(Math.min(Math.max(brut, num(params.timbre_min, 5)), num(params.timbre_plafond, 2500)));
   }
   return { total_ht, total_remise, total_tva, timbre, net_a_payer: arrondi(ttc + timbre) };
 }
@@ -54,6 +66,13 @@ export function creerApi(db) {
   const un = (sql, ...p) => db.prepare(sql).get(...p);
   const run = (sql, ...p) => db.prepare(sql).run(...p);
   const params = () => Object.fromEntries(q('SELECT cle, valeur FROM parametres').map((r) => [r.cle, r.valeur]));
+  // Points d'extension remplis par les modules (gestion, contrôle, avancé).
+  const ext = {
+    droit: (u, d) => !!u && (u.role === 'admin' || (DROITS_ROLE[u.role] || []).includes(d)),
+    permis: (u, d) => ext.droit(u, d), // lot 2 : accepte aussi le mot de passe d'un superviseur
+    avantEcriture: () => {}, avantValidation: () => {}, apresValidation: () => {},
+    appliquerStock: () => {}, apresDevalidation: () => {},
+  };
 
   function autoriser(user, module, ecriture = false) {
     if (!user) erreur('Non connecté');
@@ -84,15 +103,7 @@ export function creerApi(db) {
     return d;
   }
 
-  function appliquerStock(doc) {
-    run('DELETE FROM stock_mouvements WHERE document_id = ?', doc.id);
-    const effet = EFFET_STOCK[doc.type];
-    if (!effet || doc.statut !== 'valide') return;
-    for (const l of doc.lignes) {
-      run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, document_id, note) VALUES (?,?,?,?,?,?,?)',
-        doc.date, l.article_id, doc.depot_id, effet * num(l.qte), 'doc', doc.id, doc.ref);
-    }
-  }
+  const appliquerStock = (doc) => ext.appliquerStock(doc);
 
   function stockDe(article_id, depot_id) {
     const r = depot_id
@@ -103,9 +114,9 @@ export function creerApi(db) {
 
   // ---------- Référentiels génériques ----------
   const TABLES = {
-    articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description'], requis: ['code', 'designation_fr'], uniques: 'code' },
-    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation'], requis: ['code', 'nom_fr'] },
-    familles: { module: 'articles', champs: ['nom_fr', 'nom_ar'], requis: ['nom_fr'] },
+    articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description', 'reference2', 'reference3', 'reference4', 'marque_id', 'poids', 'volume', 'plu', 'vente_vrac', 'cartons_seulement', 'prix_p3', 'prix_p4', 'prix_negociable', 'prix_variables', 'seuil_p3', 'seuil_detail', 'seuil_gros', 'prix_auto', 'stock_critique', 'stock_max', 'suivi_stock', 'taux_dd', 'taux_daps', 'taux_tsc', 'taux_tee', 'multi_lots', 'suivi_serie', 'garantie_mois', 'est_kit'], requis: ['code', 'designation_fr'], uniques: 'code' },
+    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation', 'groupe_id', 'specialite_id', 'objectif_ca', 'delai_paiement', 'bloquer_apres_jours', 'appeler_avant_jours', 'majoration_marge', 'remise_mode', 'remise_achat', 'inspection', 'resilie', 'modele_facture'], requis: ['code', 'nom_fr'] },
+    familles: { module: 'articles', champs: ['nom_fr', 'nom_ar', 'parent_id', 'commission'], requis: ['nom_fr'] },
     depots: { module: 'stock', champs: ['nom_fr', 'nom_ar', 'adresse'], requis: ['nom_fr'] },
     comptes: { module: 'tresorerie', champs: ['nom_fr', 'nom_ar', 'type', 'solde_initial', 'bloque'], requis: ['nom_fr'] },
     tva: { module: 'parametres', champs: ['libelle', 'taux'], requis: ['libelle'] },
@@ -180,8 +191,8 @@ export function creerApi(db) {
       const like = `%${recherche}%`;
       const lignes = q(`SELECT a.*, f.nom_fr AS famille, t.taux AS tva_taux FROM articles a
         LEFT JOIN familles f ON f.id = a.famille_id LEFT JOIN tva t ON t.id = a.tva_id
-        WHERE (a.code LIKE ? OR a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.reference LIKE ? OR a.code_barre LIKE ?)
-        ${famille_id ? 'AND a.famille_id = ' + Number(famille_id) : ''} ORDER BY a.designation_fr LIMIT 1000`, like, like, like, like, like);
+        WHERE (a.code LIKE ? OR a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.reference LIKE ? OR a.code_barre LIKE ? OR a.reference2 LIKE ? OR a.reference3 LIKE ? OR a.reference4 LIKE ? OR EXISTS (SELECT 1 FROM codes_barres cb WHERE cb.article_id = a.id AND cb.code LIKE ?))
+        ${famille_id ? 'AND a.famille_id = ' + Number(famille_id) : ''} ORDER BY a.designation_fr LIMIT 1000`, like, like, like, like, like, like, like, like, like);
       const stocks = new Map(q('SELECT article_id, SUM(qte) AS s FROM stock_mouvements GROUP BY article_id').map((r) => [r.article_id, r.s]));
       return lignes.map((a) => ({ ...a, stock: stocks.get(a.id) || 0 }));
     },
@@ -241,8 +252,8 @@ export function creerApi(db) {
     comptes_enregistrer: (d, user) => enregistrer('comptes', d, user),
     compte_solde({ id }) {
       const c = un('SELECT solde_initial FROM comptes WHERE id = ?', id);
-      const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E' AND mode <> 'P'", id).s;
-      const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S' AND mode <> 'P'", id).s;
+      const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E' AND mode NOT IN ('P','F','A')", id).s;
+      const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S' AND mode NOT IN ('P','F','A')", id).s;
       return arrondi(c.solde_initial + e - s);
     },
 
@@ -274,6 +285,7 @@ export function creerApi(db) {
       const domaine = data.domaine || (TYPES.A[data.type] ? 'A' : 'V');
       if (!TYPES[domaine]?.[data.type]) erreur('Type de document inconnu');
       autoriser(user, domaine === 'A' ? 'achats' : 'ventes', true);
+      ext.avantEcriture({ ...data, domaine }, user);
       if (!data.tiers_id) erreur('Choisissez un tiers');
       if (!Array.isArray(data.lignes) || !data.lignes.length) erreur('Ajoutez au moins une ligne');
       const tiers = un('SELECT * FROM tiers WHERE id = ?', data.tiers_id);
@@ -311,6 +323,7 @@ export function creerApi(db) {
       autoriser(user, d.domaine === 'A' ? 'achats' : 'ventes', true);
       if (d.statut === 'valide') return d;
       return transaction(db, () => {
+        ext.avantValidation(d, user);
         // Contrôles : stock suffisant pour les sorties, plafond de crédit client.
         if (EFFET_STOCK[d.type] === -1) {
           const parArticle = new Map();
@@ -318,8 +331,8 @@ export function creerApi(db) {
           for (const [aid, qte] of parArticle) {
             const dispo = stockDe(aid, d.depot_id);
             if (dispo < qte && d.domaine === 'V' && params().stock_negatif !== '1') {
-              const a = un('SELECT designation_fr FROM articles WHERE id = ?', aid);
-              erreur(`Stock insuffisant pour « ${a.designation_fr} » (disponible : ${dispo}, demandé : ${qte})`);
+              const a = un('SELECT designation_fr, suivi_stock FROM articles WHERE id = ?', aid);
+              if (a.suivi_stock) erreur(`Stock insuffisant pour « ${a.designation_fr} » (disponible : ${dispo}, demandé : ${qte})`);
             }
           }
         }
@@ -333,17 +346,20 @@ export function creerApi(db) {
         run("UPDATE documents SET statut = 'valide' WHERE id = ?", id);
         const doc = chargerDoc(id);
         appliquerStock(doc);
+        ext.apresValidation(doc, user);
         return doc;
       });
     },
     documents_devalider({ id }, user) {
       autoriser(user, 'parametres', true); // réservé à l'administrateur
       const d = chargerDoc(id);
+      ext.avantEcriture(d, user);
       if (d.regle > 0) erreur('Ce document a des règlements : supprimez-les d\'abord');
       if (un("SELECT 1 AS x FROM documents WHERE origine_id = ? AND statut = 'valide'", id)) erreur('Un document validé en dépend');
       return transaction(db, () => {
         run("UPDATE documents SET statut = 'brouillon' WHERE id = ?", id);
         run('DELETE FROM stock_mouvements WHERE document_id = ?', id);
+        ext.apresDevalidation(d);
         return chargerDoc(id);
       });
     },
@@ -351,6 +367,7 @@ export function creerApi(db) {
       const d = chargerDoc(id);
       autoriser(user, d.domaine === 'A' ? 'achats' : 'ventes', true);
       if (d.statut === 'valide') erreur('Dévalidez le document avant de le supprimer');
+      ext.avantEcriture(d, user);
       run('DELETE FROM documents WHERE id = ?', id);
       return true;
     },
@@ -443,11 +460,11 @@ export function creerApi(db) {
     stock_etat({ depot_id, recherche = '' } = {}, user) {
       autoriser(user, 'stock');
       const like = `%${recherche}%`;
-      return q(`SELECT a.id, a.code, a.designation_fr, a.unite, a.prix_achat, a.prix_vente, a.seuil_alerte,
+      return q(`SELECT a.id, a.code, a.designation_fr, a.unite, a.prix_achat, a.cmp, a.prix_vente, a.seuil_alerte,
                   COALESCE(SUM(m.qte),0) AS qte
                 FROM articles a LEFT JOIN stock_mouvements m ON m.article_id = a.id ${depot_id ? 'AND m.depot_id = ' + Number(depot_id) : ''}
-                WHERE a.actif = 1 AND (a.code LIKE ? OR a.designation_fr LIKE ?) GROUP BY a.id ORDER BY a.designation_fr`, like, like)
-        .map((a) => ({ ...a, valeur: arrondi(a.qte * a.prix_achat), alerte: a.seuil_alerte > 0 && a.qte <= a.seuil_alerte }));
+                WHERE a.actif = 1 AND a.suivi_stock = 1 AND (a.code LIKE ? OR a.designation_fr LIKE ?) GROUP BY a.id ORDER BY a.designation_fr`, like, like)
+        .map((a) => ({ ...a, valeur: arrondi(a.qte * (a.cmp > 0 ? a.cmp : a.prix_achat)), alerte: a.seuil_alerte > 0 && a.qte <= a.seuil_alerte }));
     },
     stock_mouvements({ article_id }, user) {
       autoriser(user, 'stock');
@@ -494,7 +511,7 @@ export function creerApi(db) {
         achats_mois: arrondi(somme(['FF', 'BR', 'AF'], 'A')),
         creances: arrondi(clients.filter((s) => s > 0).reduce((a, b) => a + b, 0)),
         dettes: arrondi(fourn.filter((s) => s > 0).reduce((a, b) => a + b, 0)),
-        valeur_stock: arrondi(un('SELECT COALESCE(SUM(s.q * a.prix_achat),0) AS v FROM (SELECT article_id, SUM(qte) AS q FROM stock_mouvements GROUP BY article_id) s JOIN articles a ON a.id = s.article_id').v),
+        valeur_stock: arrondi(un('SELECT COALESCE(SUM(s.q * CASE WHEN a.cmp > 0 THEN a.cmp ELSE a.prix_achat END),0) AS v FROM (SELECT article_id, SUM(qte) AS q FROM stock_mouvements GROUP BY article_id) s JOIN articles a ON a.id = s.article_id').v),
         tresorerie: arrondi(q('SELECT id FROM comptes').reduce((s, c) => s + api.compte_solde({ id: c.id }), 0)),
         articles_en_alerte: q('SELECT a.id FROM articles a WHERE a.actif = 1 AND a.seuil_alerte > 0 AND COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) <= a.seuil_alerte').length,
         factures_impayees: un("SELECT COUNT(*) AS n FROM documents d WHERE domaine='V' AND type='FA' AND statut='valide' AND net_a_payer - COALESCE((SELECT SUM(montant) FROM reglement_docs WHERE document_id = d.id),0) > 0.001").n,
@@ -502,6 +519,7 @@ export function creerApi(db) {
       };
     },
   };
-  Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc }));
+  Object.assign(api, creerGestion(db, api, { autoriser, params, q, un, run, num, erreur, ext, enregistrer, EFFET_STOCK, chargerDoc }));
+  Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc, ext }));
   return api;
 }

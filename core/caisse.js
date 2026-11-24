@@ -10,7 +10,22 @@ export function creerCaisse(db, api, o) {
 
   const sessionOuverte = (user) => un('SELECT * FROM sessions_caisse WHERE user_id = ? AND clos_le IS NULL', user.id);
   const estAdmin = (user) => user.role === 'admin';
-  const prixRef = (a, tiers) => (tiers.categorie_prix === 'G' && a.prix_vente_gros > 0 ? a.prix_vente_gros : a.prix_vente);
+  const prixRef = (a, tiers, qte = 1) => o.ext.prixPour(a, tiers, qte);
+  const fid = () => { const p = params(); return { val: num(p.fidelite_val_point), seuil: num(p.fidelite_seuil), pct: num(p.fidelite_pct), validite: num(p.fidelite_validite) }; };
+  const plusJours = (date, n) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const bonsValides = (tiersId, date) => q('SELECT id, date, date_fin, points, montant FROM bons_achat WHERE tiers_id = ? AND consomme = 0 AND (date_fin IS NULL OR date_fin >= ?) ORDER BY montant', tiersId, date);
+  /** Convertit les points accumulés en bons d'achat : à chaque « seuil » de points, un bon de points × valeur du point × pourcentage. */
+  function convertirPoints(tiersId, date) {
+    const f = fid();
+    const t = un('SELECT points FROM tiers WHERE id = ?', tiersId);
+    if (f.seuil <= 0 || t.points < f.seuil) return [];
+    const k = Math.floor(t.points / f.seuil);
+    const pts = k * f.seuil;
+    const montant = arrondi(pts * f.val * f.pct / 100);
+    const id = Number(run('INSERT INTO bons_achat (tiers_id, date, date_fin, points, montant) VALUES (?,?,?,?,?)', tiersId, date, f.validite > 0 ? plusJours(date, f.validite) : null, pts, montant).lastInsertRowid);
+    run('UPDATE tiers SET points = points - ? WHERE id = ?', pts, tiersId);
+    return [{ id, points: pts, montant }];
+  }
 
   function tiersVente(id) {
     const t = un('SELECT * FROM tiers WHERE id = ?', id || Number(params().tiers_comptoir_id));
@@ -19,19 +34,30 @@ export function creerCaisse(db, api, o) {
     return t;
   }
 
-  /** Complète les lignes (prix, TVA, remise du client) et vérifie les articles. Les lignes offertes sont recalculées. */
-  function normaliser(lignes, tiers) {
+  /** Complète les lignes (prix par niveau, TVA, remise du client) et vérifie les articles. Les lignes offertes sont recalculées. */
+  function normaliser(lignes, tiers, user) {
     if (!Array.isArray(lignes)) erreur('Ticket vide');
     return lignes.filter((l) => !l.offert).map((l) => {
+      if (l.manuel) {
+        if (!(o.ext.droit(user, 'modif_prix') || params().pos_manuel === '1')) erreur('Saisie manuelle non autorisée');
+        const a = un("SELECT id, code, unite FROM articles WHERE code = 'DIVERS'");
+        const tva = l.manuel.tva_taux == null ? 19 : num(l.manuel.tva_taux);
+        const ht = l.manuel.prix_ttc != null ? num(l.manuel.prix_ttc) / (1 + tva / 100) : num(l.manuel.prix_ht);
+        const des = String(l.manuel.designation || '').trim();
+        if (!des) erreur('Désignation obligatoire pour une ligne manuelle');
+        if (!(num(l.qte) > 0)) erreur('Quantité invalide');
+        if (ht < 0) erreur('Prix invalide');
+        return { article_id: a.id, article_code: a.code, designation: des, qte: num(l.qte), unite: a.unite, prix_ht: ht, prix_ref: ht, remise_pct: 0, tva_taux: tva, offert: false, manuel: l.manuel };
+      }
       const a = un('SELECT a.*, t.taux AS tva_taux FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.id = ?', l.article_id);
       if (!a) erreur('Article introuvable');
       if (a.bloque_vente || !a.actif) erreur(`Article bloqué à la vente : ${a.designation_fr}`);
       if (!(num(l.qte) > 0)) erreur('Quantité invalide');
-      const ref = prixRef(a, tiers);
+      const ref = prixRef(a, tiers, num(l.qte));
       return {
         article_id: a.id, article_code: a.code, designation: a.designation_fr, designation_ar: a.designation_ar, qte: num(l.qte), unite: a.unite,
         prix_ht: l.prix_ht == null || l.prix_ht === '' ? ref : num(l.prix_ht), prix_ref: ref,
-        remise_pct: l.remise_pct == null ? num(tiers.remise) : num(l.remise_pct), tva_taux: num(a.tva_taux), offert: false,
+        remise_pct: l.remise_pct == null ? o.ext.remiseAuto(a, tiers) : num(l.remise_pct), tva_taux: num(a.tva_taux), offert: false,
       };
     });
   }
@@ -54,30 +80,32 @@ export function creerCaisse(db, api, o) {
   }
 
   function pointsGagnes(net, tiers) {
-    const d = num(params().fidelite_dinars_par_point);
-    if (d <= 0 || tiers.code === 'COMPTOIR') return 0;
-    return Math.floor(net / d);
+    const f = fid();
+    if (f.val <= 0 || tiers.code === 'COMPTOIR') return 0;
+    return Math.floor(net / f.val);
   }
 
   const methodes = {
     // ---------- Recherche et affichage ----------
-    /** Articles vendables : par code-barres / code exact (un seul résultat), sinon par désignation. */
+    /** Articles vendables : un code scanné (code-barres, carton, balance) donne l'article et sa quantité ; sinon recherche par désignation. */
     pos_rechercher({ terme = '', famille_id, tiers_id } = {}, user) {
       autoriser(user, 'caisse');
       const tiers = tiersVente(tiers_id);
       const t = String(terme).trim();
       const base = `SELECT a.*, t.taux AS tva_taux, COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS stock
-        FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.actif = 1 AND a.bloque_vente = 0`;
-      let rows;
+        FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.actif = 1 AND a.bloque_vente = 0 AND a.code <> 'DIVERS'`;
+      let rows; let qteDefaut = null;
       if (t) {
-        rows = q(`${base} AND (a.code_barre = ? OR a.code = ? OR a.reference = ?)`, t, t, t);
-        if (!rows.length) rows = q(`${base} AND (a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.code LIKE ?) ORDER BY a.designation_fr LIMIT 60`, `%${t}%`, `%${t}%`, `%${t}%`);
+        const sc = api.articles_scanner({ code: t, tiers_id: tiers.id }, user);
+        if (sc) { rows = q(`${base} AND a.id = ?`, sc.article_id); qteDefaut = sc.qte; } else rows = [];
+        if (!rows.length) rows = q(`${base} AND (a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.code LIKE ? OR a.reference LIKE ?) ORDER BY a.designation_fr LIMIT 60`, `%${t}%`, `%${t}%`, `%${t}%`, `%${t}%`);
       } else {
         rows = q(`${base} ${famille_id ? 'AND a.famille_id = ' + Number(famille_id) : ''} ORDER BY a.designation_fr LIMIT 300`);
       }
       return rows.map((a) => ({
         id: a.id, code: a.code, designation_fr: a.designation_fr, designation_ar: a.designation_ar, famille_id: a.famille_id,
-        unite: a.unite, prix_ht: prixRef(a, tiers), tva_taux: num(a.tva_taux), stock: a.stock, code_barre: a.code_barre,
+        unite: a.unite, prix_ht: prixRef(a, tiers, qteDefaut || 1), tva_taux: num(a.tva_taux), stock: a.stock, code_barre: a.code_barre,
+        suivi_stock: a.suivi_stock, vente_vrac: a.vente_vrac, qte_defaut: rows.length === 1 && qteDefaut ? qteDefaut : 1,
       }));
     },
 
@@ -85,9 +113,9 @@ export function creerCaisse(db, api, o) {
     pos_calculer({ lignes, tiers_id, remise_pct = 0 }, user) {
       autoriser(user, 'caisse');
       const tiers = tiersVente(tiers_id);
-      const all = promotions(normaliser(lignes, tiers), tiers, aujourdhui());
+      const all = promotions(normaliser(lignes, tiers, user), tiers, aujourdhui());
       const t = calculerTotaux({ lignes: all, remise_pct, exonere: !!tiers.exonere_tva }, params());
-      return { lignes: all, ...t, exonere: !!tiers.exonere_tva, points_gagnes: pointsGagnes(t.net_a_payer, tiers), points_solde: tiers.points, client: tiers.nom_fr };
+      return { lignes: all, ...t, exonere: !!tiers.exonere_tva, points_gagnes: pointsGagnes(t.net_a_payer, tiers), points_solde: tiers.points, client: tiers.nom_fr, bons: tiers.code === 'COMPTOIR' ? [] : bonsValides(tiers.id, aujourdhui()) };
     },
 
     // ---------- Session de caisse ----------
@@ -147,38 +175,44 @@ export function creerCaisse(db, api, o) {
     },
 
     // ---------- Ticket ----------
-    pos_valider_ticket({ lignes, tiers_id, remise_pct = 0, paiements = [], points_utilises = 0 }, user) {
+    /** Valide un ticket : paiements (espèces avec rendu, carte, chèque, virement), bons d'achat de fidélité, crédit d'un avoir (échange). */
+    pos_valider_ticket({ lignes, tiers_id, remise_pct = 0, paiements = [], bons = [], avoir_id = null, superviseur = null }, user) {
       autoriser(user, 'caisse', true);
       const session = sessionOuverte(user);
       if (!session) erreur('Ouvrez la caisse avant de vendre');
       const tiers = tiersVente(tiers_id);
       const comptoir = tiers.code === 'COMPTOIR';
-      const norm = normaliser(lignes, tiers);
+      const norm = normaliser(lignes, tiers, user);
       if (!norm.length) erreur('Ticket vide');
-      if (!estAdmin(user) && params().pos_modif_prix !== '1') {
-        const l = norm.find((x) => Math.abs(x.prix_ht - x.prix_ref) > 0.005);
+      if (!o.ext.permis(user, 'modif_prix', superviseur) && params().pos_modif_prix !== '1') {
+        const l = norm.find((x) => !x.manuel && Math.abs(x.prix_ht - x.prix_ref) > 0.005);
         if (l) erreur(`Modification de prix non autorisée (${l.designation})`);
       }
-      const all = promotions(norm, tiers, aujourdhui());
+      if (num(remise_pct) > 0 && !o.ext.permis(user, 'remise_haute', superviseur) && num(remise_pct) > num(params().pos_remise_max, 100)) erreur('Remise supérieure au maximum autorisé');
+      const date = aujourdhui();
+      const all = promotions(norm, tiers, date);
       const tot = calculerTotaux({ lignes: all, remise_pct, exonere: !!tiers.exonere_tva }, params());
       const net = tot.net_a_payer;
 
-      const pts = Math.floor(num(points_utilises));
-      const valeurPoint = num(params().fidelite_valeur_point, 1);
-      if (pts < 0) erreur('Points invalides');
-      if (pts > 0) {
-        if (comptoir) erreur('Les points de fidélité nécessitent un client identifié');
-        if (pts > tiers.points) erreur(`Points insuffisants (${tiers.points} disponibles)`);
-        if (arrondi(pts * valeurPoint) > net + 0.005) erreur('Les points dépassent le montant du ticket');
-      }
-      const montantPoints = arrondi(pts * valeurPoint);
-      const autres = (m) => paiements.filter((p) => p.mode === m).reduce((s, p) => s + num(p.montant), 0);
+      // Bons d'achat de fidélité : consommés en entier, jamais au-delà du total.
+      const bonsUtilises = bons.map((id) => {
+        const b = un('SELECT * FROM bons_achat WHERE id = ? AND tiers_id = ? AND consomme = 0', id, tiers.id);
+        if (!b) erreur('Bon d\'achat introuvable ou déjà utilisé');
+        if (b.date_fin && b.date_fin < date) erreur('Bon d\'achat expiré');
+        return b;
+      });
+      const montantBons = arrondi(bonsUtilises.reduce((s2, b) => s2 + b.montant, 0));
+      if (montantBons > net + 0.005) erreur('Les bons dépassent le montant du ticket');
+      const avoir = avoir_id ? chargerDoc(avoir_id) : null;
+      const creditAvoir = avoir ? Math.min(Math.max(0, avoir.net_a_payer - avoir.regle), arrondi(net - montantBons)) : 0;
+
+      const autres = (m) => paiements.filter((p) => p.mode === m).reduce((s2, p) => s2 + num(p.montant), 0);
       for (const p of paiements) {
         if (!['E', 'C', 'V', 'B'].includes(p.mode)) erreur('Mode de paiement inconnu');
         if (num(p.montant) < 0) erreur('Montant de paiement invalide');
       }
       const horsEspeces = autres('C') + autres('V') + autres('B');
-      const reste = arrondi(net - montantPoints - horsEspeces);
+      const reste = arrondi(net - montantBons - creditAvoir - horsEspeces);
       if (reste < -0.005) erreur('Les paiements dépassent le total (le rendu n\'est possible qu\'en espèces)');
       const recu = autres('E');
       const espAppliquees = Math.max(0, Math.min(recu, reste));
@@ -187,57 +221,103 @@ export function creerCaisse(db, api, o) {
       if (manque > 0.005 && comptoir) erreur(`Paiement insuffisant : il manque ${manque.toFixed(2)}`);
 
       return transaction(db, () => {
-        const date = aujourdhui();
         let doc = api.documents_enregistrer({
-          domaine: 'V', type: 'TK', date, tiers_id: tiers.id, depot_id: 1, remise_pct, timbre_actif: 0,
+          domaine: 'V', type: 'TK', date, tiers_id: tiers.id, depot_id: 1, remise_pct, timbre_actif: 0, origine_id: avoir ? avoir.origine_id : null,
           lignes: all.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux })),
         }, user);
         run('UPDATE documents SET session_id = ? WHERE id = ?', session.id, doc.id);
         doc = api.documents_valider({ id: doc.id }, user);
 
         const compteCarte = un("SELECT id FROM comptes WHERE type = 'B' AND bloque = 0 ORDER BY id LIMIT 1")?.id ?? session.compte_id;
-        const regler = (mode, montant, compte) => {
+        const regler = (mode, montant, compte, docId = doc.id, sens = 'E', bonId = null, libelle = doc.ref) => {
           if (!(montant > 0.004)) return;
-          const rid = Number(run("INSERT INTO reglements (date, tiers_id, compte_id, sens, mode, montant, libelle, user_id, session_id) VALUES (?,?,?,'E',?,?,?,?,?)",
-            date, tiers.id, compte, mode, arrondi(montant), doc.ref, user.id, session.id).lastInsertRowid);
-          run('INSERT INTO reglement_docs (reglement_id, document_id, montant) VALUES (?,?,?)', rid, doc.id, arrondi(montant));
+          const rid = Number(run('INSERT INTO reglements (date, tiers_id, compte_id, sens, mode, montant, libelle, user_id, session_id, bon_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+            date, tiers.id, compte, sens, mode, arrondi(montant), libelle, user.id, session.id, bonId).lastInsertRowid);
+          run('INSERT INTO reglement_docs (reglement_id, document_id, montant) VALUES (?,?,?)', rid, docId, arrondi(montant));
         };
         regler('E', espAppliquees, session.compte_id);
         regler('C', autres('C'), session.compte_id);
         regler('V', autres('V'), compteCarte);
         regler('B', autres('B'), compteCarte);
-        regler('P', montantPoints, session.compte_id);
+        for (const b of bonsUtilises) {
+          regler('F', b.montant, session.compte_id, doc.id, 'E', b.id);
+          run('UPDATE bons_achat SET consomme = 1, document_id = ? WHERE id = ?', doc.id, b.id);
+        }
+        if (avoir && creditAvoir > 0) {
+          regler('A', creditAvoir, session.compte_id, doc.id, 'E', null, `Avoir ${avoir.ref}`);
+          regler('A', creditAvoir, session.compte_id, avoir.id, 'S', null, `Ticket ${doc.ref}`);
+        }
 
-        const gagnes = pointsGagnes(arrondi(net - montantPoints), tiers);
-        if (pts || gagnes) run('UPDATE tiers SET points = points - ? + ? WHERE id = ?', pts, gagnes, tiers.id);
+        const gagnes = pointsGagnes(arrondi(net - montantBons), tiers);
+        let nouveauxBons = [];
+        if (gagnes) { run('UPDATE tiers SET points = points + ? WHERE id = ?', gagnes, tiers.id); nouveauxBons = convertirPoints(tiers.id, date); }
         return {
           document: chargerDoc(doc.id), rendu, credit: manque > 0.005 ? manque : 0,
-          points_gagnes: gagnes, points_solde: un('SELECT points FROM tiers WHERE id = ?', tiers.id).points,
+          points_gagnes: gagnes, points_solde: un('SELECT points FROM tiers WHERE id = ?', tiers.id).points, bons_crees: nouveauxBons,
         };
       });
     },
-    /** Annule un ticket : avoir qui remet les articles en stock, remboursement et restitution des points utilisés. */
-    pos_annuler_ticket({ id }, user) {
+
+    /** Échange ou retour : avoir sur les articles rendus, crédit appliqué aux nouveaux articles, solde payé ou remboursé. */
+    pos_echange({ ticket_id, retours = [], lignes = [], tiers_id, paiements = [], superviseur = null }, user) {
       autoriser(user, 'caisse', true);
-      if (!['admin', 'ventes'].includes(user.role)) erreur('Annulation réservée à un responsable');
+      const session = sessionOuverte(user);
+      if (!session) erreur('Ouvrez la caisse avant de vendre');
+      if (!o.ext.permis(user, 'annuler_ticket', superviseur)) erreur('Échange réservé à un responsable');
+      const tk = chargerDoc(ticket_id);
+      if (tk.type !== 'TK' || tk.statut !== 'valide') erreur('Seul un ticket validé peut donner lieu à un échange');
+      if (!retours.length) erreur('Choisissez les articles rendus');
+      const deja = {};
+      for (const r of q("SELECT l.article_id, SUM(l.qte) AS qte FROM lignes l JOIN documents d ON d.id = l.document_id WHERE d.origine_id = ? AND d.type = 'AV' AND d.statut = 'valide' GROUP BY l.article_id", ticket_id)) deja[r.article_id] = r.qte;
+      const rendus = retours.map((r) => {
+        const l = tk.lignes.find((x) => x.article_id === r.article_id);
+        if (!l) erreur('Cet article ne figure pas sur le ticket');
+        if (!(num(r.qte) > 0) || num(r.qte) + (deja[l.article_id] || 0) > l.qte + 1e-9) erreur('Quantité rendue supérieure à la quantité vendue');
+        return { article_id: l.article_id, designation: l.designation, qte: num(r.qte), prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux };
+      });
+      return transaction(db, () => {
+        const date = aujourdhui();
+        let av = api.documents_enregistrer({ domaine: 'V', type: 'AV', date, tiers_id: tk.tiers_id, depot_id: tk.depot_id, remise_pct: tk.remise_pct, origine_id: tk.id, observation: `Échange ${tk.ref}`, lignes: rendus }, user);
+        av = api.documents_valider({ id: av.id }, user);
+        run('UPDATE documents SET session_id = ? WHERE id = ?', session.id, av.id);
+        let vente = null;
+        if (lignes.length) vente = methodes.pos_valider_ticket({ lignes, tiers_id: tk.tiers_id, paiements, avoir_id: av.id, superviseur }, user);
+        const apres = chargerDoc(av.id);
+        const reste = arrondi(apres.net_a_payer - apres.regle);
+        if (reste > 0.004) { // crédit non utilisé : remboursé en espèces
+          const rid = Number(run("INSERT INTO reglements (date, tiers_id, compte_id, sens, mode, montant, libelle, user_id, session_id) VALUES (?,?,?,'S','E',?,?,?,?)", date, tk.tiers_id, session.compte_id, reste, `Remboursement ${av.ref}`, user.id, session.id).lastInsertRowid);
+          run('INSERT INTO reglement_docs (reglement_id, document_id, montant) VALUES (?,?,?)', rid, av.id, reste);
+        }
+        return { avoir: chargerDoc(av.id), vente, rembourse: reste > 0.004 ? reste : 0, rendu: vente?.rendu ?? 0 };
+      });
+    },
+
+    /** Annule un ticket : avoir qui remet les articles en stock, remboursement, bons de fidélité restitués. */
+    pos_annuler_ticket({ id, superviseur = null }, user) {
+      autoriser(user, 'caisse', true);
+      if (!o.ext.permis(user, 'annuler_ticket', superviseur)) erreur('Annulation réservée à un responsable');
       const tk = chargerDoc(id);
       if (tk.type !== 'TK' || tk.statut !== 'valide') erreur('Seul un ticket validé peut être annulé');
-      if (un("SELECT 1 AS x FROM documents WHERE origine_id = ? AND statut = 'valide'", id)) erreur('Ce ticket est déjà annulé');
+      if (un("SELECT 1 AS x FROM documents WHERE origine_id = ? AND statut = 'valide'", id)) erreur('Ce ticket est déjà annulé ou fait l\'objet d\'un échange');
       return transaction(db, () => {
         const date = aujourdhui();
         const session = sessionOuverte(user);
         let av = api.documents_transformer({ id, type: 'AV' }, user);
         av = api.documents_valider({ id: av.id }, user);
         if (session) run('UPDATE documents SET session_id = ? WHERE id = ?', session.id, av.id);
-        const paye = q('SELECT r.mode, r.compte_id, SUM(rd.montant) AS m FROM reglements r JOIN reglement_docs rd ON rd.reglement_id = r.id WHERE rd.document_id = ? GROUP BY r.mode, r.compte_id', id);
+        const paye = q('SELECT r.mode, r.compte_id, r.bon_id, SUM(rd.montant) AS m FROM reglements r JOIN reglement_docs rd ON rd.reglement_id = r.id WHERE rd.document_id = ? AND r.sens = \'E\' GROUP BY r.mode, r.compte_id, r.bon_id', id);
         let rendus = 0;
         for (const p of paye) {
-          if (p.mode === 'P') { run('UPDATE tiers SET points = points + ? WHERE id = ?', Math.round(p.m / num(params().fidelite_valeur_point, 1)), tk.tiers_id); continue; }
+          if (p.mode === 'F' && p.bon_id) { run('UPDATE bons_achat SET consomme = 0, document_id = NULL WHERE id = ?', p.bon_id); continue; }
+          if (p.mode === 'A') continue;
           const rid = Number(run("INSERT INTO reglements (date, tiers_id, compte_id, sens, mode, montant, libelle, user_id, session_id) VALUES (?,?,?,'S',?,?,?,?,?)",
             date, tk.tiers_id, p.compte_id, p.mode, p.m, `Annulation ${tk.ref}`, user.id, session?.id ?? null).lastInsertRowid);
           run('INSERT INTO reglement_docs (reglement_id, document_id, montant) VALUES (?,?,?)', rid, av.id, p.m);
           rendus += p.m;
         }
+        // Les points gagnés sur ce ticket sont retirés (sans passer sous zéro).
+        const perdus = pointsGagnes(arrondi(tk.net_a_payer - paye.filter((p) => p.mode === 'F').reduce((s2, p) => s2 + p.m, 0)), un('SELECT * FROM tiers WHERE id = ?', tk.tiers_id));
+        if (perdus) run('UPDATE tiers SET points = MAX(0, points - ?) WHERE id = ?', perdus, tk.tiers_id);
         return { avoir: chargerDoc(av.id), rembourse: arrondi(rendus) };
       });
     },

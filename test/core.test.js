@@ -20,14 +20,18 @@ test('connexion refusée avec un mauvais mot de passe', () => {
   assert.throws(() => api.login({ login: 'admin', mdp: 'x' }), /incorrect/);
 });
 
-test('totaux : remise globale, TVA et timbre', () => {
+test('totaux : remise globale, TVA et timbre par tranches de 100 DA', () => {
   const t = calculerTotaux({ lignes: [{ qte: 10, prix_ht: 100, remise_pct: 10, tva_taux: 19 }], remise_pct: 5, timbre_actif: 1 },
-    { timbre_taux: 1, timbre_min: 5, timbre_max: 2500 });
+    { timbre_tranche1: 1, timbre_autres: 1, timbre_min: 5, timbre_plafond: 2500 });
   assert.equal(t.total_remise, 45);
   assert.equal(t.total_ht, 855);          // 1000 -10% = 900, -5% = 855
   assert.equal(t.total_tva, 162.45);      // 19 % de 855
-  assert.equal(t.timbre, 10.17);          // 1 % de 1017,45
-  assert.equal(t.net_a_payer, 1027.62);
+  assert.equal(t.timbre, 11);             // TTC 1 017,45 = 11 tranches de 100 DA
+  assert.equal(t.net_a_payer, 1028.45);
+  const petit = calculerTotaux({ lignes: [{ qte: 1, prix_ht: 50, tva_taux: 0 }], timbre_actif: 1 }, { timbre_min: 5 });
+  assert.equal(petit.timbre, 5, 'minimum légal');
+  const gros = calculerTotaux({ lignes: [{ qte: 1, prix_ht: 1000000, tva_taux: 0 }], timbre_actif: 1 }, { timbre_plafond: 2500 });
+  assert.equal(gros.timbre, 2500, 'plafond');
 });
 
 test('tiers exonéré : pas de TVA', () => {
