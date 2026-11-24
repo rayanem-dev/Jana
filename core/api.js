@@ -1,0 +1,503 @@
+// Logique métier de GestionCommerciale. Indépendante d'Electron : l'application de bureau
+// l'appelle par IPC, et une version en ligne pourra l'exposer telle quelle par HTTP.
+import { hashMdp, verifMdp, transaction } from './db.js';
+
+export const TYPES = {
+  V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir' },
+  A: { DA: 'Demande de prix', CA: 'Commande', BR: 'Bon de réception', FF: 'Facture fournisseur', AF: 'Avoir fournisseur' },
+};
+// Effet sur le stock : +1 entrée, -1 sortie, 0 aucun.
+const EFFET_STOCK = { BL: -1, FA: -1, AV: +1, BR: +1, FF: +1, AF: -1 };
+// Types dont le montant s'ajoute à la dette du tiers (avoirs en négatif) ; 0 = sans incidence comptable.
+const SIGNE_SOLDE = { FA: 1, BL: 1, AV: -1, FF: 1, BR: 1, AF: -1 };
+const PREFIXE = { DV: 'DV', CV: 'CV', BL: 'BL', FA: 'FA', AV: 'AV', DA: 'DA', CA: 'CA', BR: 'BR', FF: 'FF', AF: 'AF' };
+// Transformations autorisées (document d'origine -> documents qu'on peut en tirer).
+const SUITES = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA: ['AV'], DA: ['CA'], CA: ['BR', 'FF'], BR: ['FF', 'AF'], FF: ['AF'] };
+const ROLES_MODULES = {
+  admin: ['*'],
+  ventes: ['ventes', 'articles', 'tiers', 'stock:lecture', 'tresorerie'],
+  achats: ['achats', 'articles', 'tiers', 'stock:lecture'],
+  tresorerie: ['tresorerie', 'tiers:lecture'],
+  stock: ['stock', 'articles', 'achats:lecture'],
+};
+
+export const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const num = (v, d = 0) => (v === '' || v == null || Number.isNaN(Number(v)) ? d : Number(v));
+const erreur = (msg) => { throw new Error(msg); };
+const aujourdhui = () => new Date().toISOString().slice(0, 10);
+
+/** Calcule les totaux d'un document à partir de ses lignes. */
+export function calculerTotaux({ lignes, remise_pct = 0, timbre_actif = 0, exonere = false }, params = {}) {
+  let ht = 0; let tva = 0;
+  for (const l of lignes) {
+    const h = num(l.qte) * num(l.prix_ht) * (1 - num(l.remise_pct) / 100);
+    ht += h;
+    if (!exonere) tva += h * num(l.tva_taux) / 100;
+  }
+  const k = 1 - num(remise_pct) / 100;
+  const total_remise = arrondi(ht * (1 - k));
+  const total_ht = arrondi(ht - total_remise);
+  const total_tva = arrondi(tva * k);
+  const ttc = total_ht + total_tva;
+  let timbre = 0;
+  if (timbre_actif && ttc > 0) {
+    timbre = Math.min(Math.max(ttc * num(params.timbre_taux, 1) / 100, num(params.timbre_min, 5)), num(params.timbre_max, 2500));
+    timbre = arrondi(timbre);
+  }
+  return { total_ht, total_remise, total_tva, timbre, net_a_payer: arrondi(ttc + timbre) };
+}
+
+export function creerApi(db) {
+  const q = (sql, ...p) => db.prepare(sql).all(...p);
+  const un = (sql, ...p) => db.prepare(sql).get(...p);
+  const run = (sql, ...p) => db.prepare(sql).run(...p);
+  const params = () => Object.fromEntries(q('SELECT cle, valeur FROM parametres').map((r) => [r.cle, r.valeur]));
+
+  function autoriser(user, module, ecriture = false) {
+    if (!user) erreur('Non connecté');
+    const m = ROLES_MODULES[user.role] || [];
+    if (m.includes('*') || m.includes(module)) return;
+    if (!ecriture && m.includes(`${module}:lecture`)) return;
+    erreur('Accès refusé');
+  }
+
+  function prochainRef(type, date) {
+    const annee = Number(String(date).slice(0, 4));
+    run('INSERT OR IGNORE INTO compteurs (type, annee, dernier) VALUES (?,?,0)', type, annee);
+    run('UPDATE compteurs SET dernier = dernier + 1 WHERE type = ? AND annee = ?', type, annee);
+    const { dernier } = un('SELECT dernier FROM compteurs WHERE type = ? AND annee = ?', type, annee);
+    return `${PREFIXE[type]}${String(annee).slice(2)}/${String(dernier).padStart(5, '0')}`;
+  }
+
+  function chargerDoc(id) {
+    const d = un(`SELECT d.*, t.nom_fr AS tiers_nom, t.code AS tiers_code, t.adresse AS tiers_adresse,
+                         t.mf AS tiers_mf, t.rc AS tiers_rc, t.nis AS tiers_nis, t.ai AS tiers_ai
+                  FROM documents d JOIN tiers t ON t.id = d.tiers_id WHERE d.id = ?`, id);
+    if (!d) erreur('Document introuvable');
+    d.lignes = q(`SELECT l.*, a.code AS article_code FROM lignes l JOIN articles a ON a.id = l.article_id
+                  WHERE l.document_id = ? ORDER BY l.ordre, l.id`, id);
+    d.regle = arrondi(un('SELECT COALESCE(SUM(montant),0) AS s FROM reglement_docs WHERE document_id = ?', id).s);
+    d.reste = arrondi(d.net_a_payer - d.regle);
+    return d;
+  }
+
+  function appliquerStock(doc) {
+    run('DELETE FROM stock_mouvements WHERE document_id = ?', doc.id);
+    const effet = EFFET_STOCK[doc.type];
+    if (!effet || doc.statut !== 'valide') return;
+    for (const l of doc.lignes) {
+      run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, document_id, note) VALUES (?,?,?,?,?,?,?)',
+        doc.date, l.article_id, doc.depot_id, effet * num(l.qte), 'doc', doc.id, doc.ref);
+    }
+  }
+
+  function stockDe(article_id, depot_id) {
+    const r = depot_id
+      ? un('SELECT COALESCE(SUM(qte),0) AS s FROM stock_mouvements WHERE article_id = ? AND depot_id = ?', article_id, depot_id)
+      : un('SELECT COALESCE(SUM(qte),0) AS s FROM stock_mouvements WHERE article_id = ?', article_id);
+    return r.s;
+  }
+
+  // ---------- Référentiels génériques ----------
+  const TABLES = {
+    articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description'], requis: ['code', 'designation_fr'], uniques: 'code' },
+    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation'], requis: ['code', 'nom_fr'] },
+    familles: { module: 'articles', champs: ['nom_fr', 'nom_ar'], requis: ['nom_fr'] },
+    depots: { module: 'stock', champs: ['nom_fr', 'nom_ar', 'adresse'], requis: ['nom_fr'] },
+    comptes: { module: 'tresorerie', champs: ['nom_fr', 'nom_ar', 'type', 'solde_initial', 'bloque'], requis: ['nom_fr'] },
+    tva: { module: 'parametres', champs: ['libelle', 'taux'], requis: ['libelle'] },
+  };
+
+  function enregistrer(table, data, user) {
+    const t = TABLES[table];
+    autoriser(user, t.module, true);
+    for (const c of t.requis) if ((!data.id || data[c] !== undefined) && !String(data[c] ?? '').trim()) erreur(`Champ obligatoire : ${c}`);
+    const champs = t.champs.filter((c) => data[c] !== undefined);
+    const valeurs = champs.map((c) => data[c]);
+    if (data.id) {
+      if (champs.length) run(`UPDATE ${table} SET ${champs.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...valeurs, data.id);
+      return un(`SELECT * FROM ${table} WHERE id = ?`, data.id);
+    }
+    const r = run(`INSERT INTO ${table} (${champs.join(', ')}) VALUES (${champs.map(() => '?').join(', ')})`, ...valeurs);
+    return un(`SELECT * FROM ${table} WHERE id = ?`, r.lastInsertRowid);
+  }
+
+  const api = {
+    // ---------- Session ----------
+    login({ login, mdp }) {
+      const u = un('SELECT * FROM users WHERE login = ? AND actif = 1', String(login || ''));
+      if (!u || !verifMdp(mdp, u.mdp)) erreur('Identifiant ou mot de passe incorrect');
+      return { id: u.id, login: u.login, nom: u.nom, role: u.role };
+    },
+
+    // ---------- Paramètres ----------
+    /** Paramètres sans danger (en-tête société, timbre) lisibles par tous les profils connectés. */
+    parametres_publics: (_a, user) => {
+      autoriser(user, 'accueil');
+      const p = params();
+      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif'].includes(k)));
+    },
+    parametres_lire: (_a, user) => { autoriser(user, 'parametres'); return params(); },
+    parametres_ecrire(data, user) {
+      autoriser(user, 'parametres', true);
+      transaction(db, () => {
+        for (const [k, v] of Object.entries(data)) {
+          run('INSERT INTO parametres (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', k, String(v ?? ''));
+        }
+      });
+      return params();
+    },
+
+    // ---------- Utilisateurs ----------
+    users_liste: (_a, user) => { autoriser(user, 'parametres'); return q('SELECT id, login, nom, role, actif FROM users ORDER BY login'); },
+    users_enregistrer({ id, login, nom, role, actif = 1, mdp }, user) {
+      autoriser(user, 'parametres', true);
+      if (!String(login || '').trim()) erreur('Identifiant obligatoire');
+      if (!ROLES_MODULES[role]) erreur('Profil inconnu');
+      if (id) {
+        run('UPDATE users SET login = ?, nom = ?, role = ?, actif = ? WHERE id = ?', login, nom, role, actif ? 1 : 0, id);
+        if (mdp) run('UPDATE users SET mdp = ? WHERE id = ?', hashMdp(mdp), id);
+        return id;
+      }
+      if (!mdp) erreur('Mot de passe obligatoire');
+      return Number(run('INSERT INTO users (login, mdp, nom, role, actif) VALUES (?,?,?,?,?)', login, hashMdp(mdp), nom, role, actif ? 1 : 0).lastInsertRowid);
+    },
+    users_changer_mdp({ ancien, nouveau }, user) {
+      autoriser(user, 'accueil');
+      const u = un('SELECT * FROM users WHERE id = ?', user.id);
+      if (!verifMdp(ancien, u.mdp)) erreur('Ancien mot de passe incorrect');
+      if (String(nouveau || '').length < 4) erreur('Mot de passe trop court (4 caractères minimum)');
+      run('UPDATE users SET mdp = ? WHERE id = ?', hashMdp(nouveau), user.id);
+      return true;
+    },
+
+    // ---------- Référentiels ----------
+    articles_liste({ recherche = '', famille_id } = {}, user) {
+      autoriser(user, 'articles');
+      const like = `%${recherche}%`;
+      const lignes = q(`SELECT a.*, f.nom_fr AS famille, t.taux AS tva_taux FROM articles a
+        LEFT JOIN familles f ON f.id = a.famille_id LEFT JOIN tva t ON t.id = a.tva_id
+        WHERE (a.code LIKE ? OR a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.reference LIKE ? OR a.code_barre LIKE ?)
+        ${famille_id ? 'AND a.famille_id = ' + Number(famille_id) : ''} ORDER BY a.designation_fr LIMIT 1000`, like, like, like, like, like);
+      const stocks = new Map(q('SELECT article_id, SUM(qte) AS s FROM stock_mouvements GROUP BY article_id').map((r) => [r.article_id, r.s]));
+      return lignes.map((a) => ({ ...a, stock: stocks.get(a.id) || 0 }));
+    },
+    articles_enregistrer: (d, user) => enregistrer('articles', d, user),
+    articles_supprimer({ id }, user) {
+      autoriser(user, 'articles', true);
+      if (un('SELECT 1 AS x FROM lignes WHERE article_id = ? LIMIT 1', id)) erreur('Article utilisé dans des documents : désactivez-le plutôt');
+      run('DELETE FROM articles WHERE id = ?', id);
+      return true;
+    },
+    tiers_liste({ recherche = '', type } = {}, user) {
+      autoriser(user, 'tiers');
+      const like = `%${recherche}%`;
+      const rows = q(`SELECT * FROM tiers WHERE (code LIKE ? OR nom_fr LIKE ? OR nom_ar LIKE ? OR tel LIKE ?)
+        ${type === 'C' ? "AND type IN ('C','CF')" : type === 'F' ? "AND type IN ('F','CF')" : ''} ORDER BY nom_fr LIMIT 1000`, like, like, like, like);
+      return rows.map((t) => ({ ...t, solde: api.tiers_solde({ id: t.id }, user).solde }));
+    },
+    tiers_enregistrer: (d, user) => enregistrer('tiers', d, user),
+    tiers_supprimer({ id }, user) {
+      autoriser(user, 'tiers', true);
+      if (un('SELECT 1 AS x FROM documents WHERE tiers_id = ? LIMIT 1', id) || un('SELECT 1 AS x FROM reglements WHERE tiers_id = ? LIMIT 1', id)) {
+        erreur('Ce tiers a des documents ou des règlements : bloquez-le plutôt');
+      }
+      run('DELETE FROM tiers WHERE id = ?', id);
+      return true;
+    },
+    /** Solde d'un tiers. Client : positif = il nous doit. Fournisseur : positif = nous lui devons. */
+    tiers_solde({ id }, user) {
+      autoriser(user, 'tiers');
+      const t = un('SELECT * FROM tiers WHERE id = ?', id);
+      if (!t) erreur('Tiers introuvable');
+      let facture = 0;
+      // Une facture issue d'un BL ne doit pas doubler le BL : on ne compte que les documents sans suite facturée.
+      const docs = q(`SELECT d.type, d.net_a_payer AS m FROM documents d WHERE d.tiers_id = ? AND d.statut = 'valide'
+        AND d.type IN ('BL','FA','AV','BR','FF','AF')
+        AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type IN ('FA','FF'))`, id);
+      for (const d of docs) facture += (SIGNE_SOLDE[d.type] || 0) * d.m;
+      const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE tiers_id = ? AND sens = 'E'", id).s;
+      const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE tiers_id = ? AND sens = 'S'", id).s;
+      // Client (type C/CF) : encaissements diminuent ce qu'il nous doit ; fournisseur : décaissements diminuent notre dette.
+      const estFournisseur = t.type === 'F';
+      const solde = estFournisseur
+        ? t.solde_initial + facture - s + e
+        : t.solde_initial + facture - e + s;
+      return { solde: arrondi(solde), facture: arrondi(facture), encaisse: arrondi(e), decaisse: arrondi(s) };
+    },
+    familles_liste: (_a, user) => { autoriser(user, 'articles'); return q('SELECT * FROM familles ORDER BY nom_fr'); },
+    familles_enregistrer: (d, user) => enregistrer('familles', d, user),
+    depots_liste: (_a, user) => { autoriser(user, 'accueil'); return q('SELECT * FROM depots ORDER BY id'); },
+    depots_enregistrer: (d, user) => enregistrer('depots', d, user),
+    tva_liste: (_a, user) => { autoriser(user, 'accueil'); return q('SELECT * FROM tva ORDER BY taux'); },
+    tva_enregistrer: (d, user) => enregistrer('tva', d, user),
+    comptes_liste(_a, user) {
+      autoriser(user, 'tresorerie');
+      return q('SELECT * FROM comptes ORDER BY id').map((c) => ({ ...c, solde: api.compte_solde({ id: c.id }) }));
+    },
+    comptes_enregistrer: (d, user) => enregistrer('comptes', d, user),
+    compte_solde({ id }) {
+      const c = un('SELECT solde_initial FROM comptes WHERE id = ?', id);
+      const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E'", id).s;
+      const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S'", id).s;
+      return arrondi(c.solde_initial + e - s);
+    },
+
+    // ---------- Documents ----------
+    types_documents: () => TYPES,
+    documents_liste({ domaine, type, tiers_id, statut, du, au, recherche } = {}, user) {
+      autoriser(user, domaine === 'A' ? 'achats' : 'ventes');
+      const where = []; const p = [];
+      if (domaine) { where.push('d.domaine = ?'); p.push(domaine); }
+      if (type) { where.push('d.type = ?'); p.push(type); }
+      if (tiers_id) { where.push('d.tiers_id = ?'); p.push(tiers_id); }
+      if (statut) { where.push('d.statut = ?'); p.push(statut); }
+      if (du) { where.push('d.date >= ?'); p.push(du); }
+      if (au) { where.push('d.date <= ?'); p.push(au); }
+      if (recherche) { where.push('(d.ref LIKE ? OR t.nom_fr LIKE ?)'); p.push(`%${recherche}%`, `%${recherche}%`); }
+      return q(`SELECT d.*, t.nom_fr AS tiers_nom,
+                  COALESCE((SELECT SUM(montant) FROM reglement_docs rd WHERE rd.document_id = d.id),0) AS regle
+                FROM documents d JOIN tiers t ON t.id = d.tiers_id
+                ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY d.date DESC, d.id DESC LIMIT 2000`, ...p)
+        .map((d) => ({ ...d, reste: arrondi(d.net_a_payer - d.regle) }));
+    },
+    documents_lire: ({ id }, user) => {
+      const d = chargerDoc(id);
+      autoriser(user, d.domaine === 'A' ? 'achats' : 'ventes');
+      return d;
+    },
+    /** Crée ou met à jour un brouillon. Les prix et la TVA sont ceux saisis (déjà proposés par l'article côté interface). */
+    documents_enregistrer(data, user) {
+      const domaine = data.domaine || (TYPES.A[data.type] ? 'A' : 'V');
+      if (!TYPES[domaine]?.[data.type]) erreur('Type de document inconnu');
+      autoriser(user, domaine === 'A' ? 'achats' : 'ventes', true);
+      if (!data.tiers_id) erreur('Choisissez un tiers');
+      if (!Array.isArray(data.lignes) || !data.lignes.length) erreur('Ajoutez au moins une ligne');
+      const tiers = un('SELECT * FROM tiers WHERE id = ?', data.tiers_id);
+      if (!tiers) erreur('Tiers introuvable');
+      if (tiers.bloque) erreur('Ce tiers est bloqué');
+      for (const l of data.lignes) {
+        if (!l.article_id) erreur('Une ligne n\'a pas d\'article');
+        if (!(num(l.qte) > 0)) erreur('Quantité invalide');
+        if (num(l.prix_ht) < 0) erreur('Prix invalide');
+      }
+      return transaction(db, () => {
+        const date = data.date || aujourdhui();
+        const t = calculerTotaux({ lignes: data.lignes, remise_pct: data.remise_pct, timbre_actif: data.timbre_actif, exonere: !!tiers.exonere_tva }, params());
+        let id = data.id;
+        if (id) {
+          const ex = un('SELECT statut FROM documents WHERE id = ?', id);
+          if (!ex) erreur('Document introuvable');
+          if (ex.statut === 'valide') erreur('Document validé : dévalidez-le pour le modifier');
+          run(`UPDATE documents SET date=?, tiers_id=?, depot_id=?, remise_pct=?, timbre_actif=?, total_ht=?, total_remise=?, total_tva=?, timbre=?, net_a_payer=?, num_bon_cmd=?, observation=? WHERE id=?`,
+            date, data.tiers_id, data.depot_id || 1, num(data.remise_pct), data.timbre_actif ? 1 : 0, t.total_ht, t.total_remise, t.total_tva, t.timbre, t.net_a_payer, data.num_bon_cmd || null, data.observation || null, id);
+          run('DELETE FROM lignes WHERE document_id = ?', id);
+        } else {
+          const ref = prochainRef(data.type, date);
+          id = Number(run(`INSERT INTO documents (domaine, type, ref, date, tiers_id, depot_id, remise_pct, timbre_actif, total_ht, total_remise, total_tva, timbre, net_a_payer, num_bon_cmd, observation, origine_id, user_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            domaine, data.type, ref, date, data.tiers_id, data.depot_id || 1, num(data.remise_pct), data.timbre_actif ? 1 : 0, t.total_ht, t.total_remise, t.total_tva, t.timbre, t.net_a_payer, data.num_bon_cmd || null, data.observation || null, data.origine_id || null, user.id).lastInsertRowid);
+        }
+        data.lignes.forEach((l, i) => run('INSERT INTO lignes (document_id, ordre, article_id, designation, qte, prix_ht, remise_pct, tva_taux) VALUES (?,?,?,?,?,?,?,?)',
+          id, i, l.article_id, l.designation || null, num(l.qte), num(l.prix_ht), num(l.remise_pct), num(l.tva_taux)));
+        return chargerDoc(id);
+      });
+    },
+    documents_valider({ id }, user) {
+      const d = chargerDoc(id);
+      autoriser(user, d.domaine === 'A' ? 'achats' : 'ventes', true);
+      if (d.statut === 'valide') return d;
+      return transaction(db, () => {
+        // Contrôles : stock suffisant pour les sorties, plafond de crédit client.
+        if (EFFET_STOCK[d.type] === -1) {
+          const parArticle = new Map();
+          for (const l of d.lignes) parArticle.set(l.article_id, (parArticle.get(l.article_id) || 0) + l.qte);
+          for (const [aid, qte] of parArticle) {
+            const dispo = stockDe(aid, d.depot_id);
+            if (dispo < qte && d.domaine === 'V' && params().stock_negatif !== '1') {
+              const a = un('SELECT designation_fr FROM articles WHERE id = ?', aid);
+              erreur(`Stock insuffisant pour « ${a.designation_fr} » (disponible : ${dispo}, demandé : ${qte})`);
+            }
+          }
+        }
+        if (d.domaine === 'V' && ['BL', 'FA'].includes(d.type)) {
+          const t = un('SELECT solde_max FROM tiers WHERE id = ?', d.tiers_id);
+          if (t.solde_max > 0) {
+            const nouveau = api.tiers_solde({ id: d.tiers_id }, user).solde + d.net_a_payer;
+            if (nouveau > t.solde_max) erreur(`Plafond de crédit dépassé (${arrondi(nouveau)} > ${t.solde_max})`);
+          }
+        }
+        run("UPDATE documents SET statut = 'valide' WHERE id = ?", id);
+        const doc = chargerDoc(id);
+        appliquerStock(doc);
+        return doc;
+      });
+    },
+    documents_devalider({ id }, user) {
+      autoriser(user, 'parametres', true); // réservé à l'administrateur
+      const d = chargerDoc(id);
+      if (d.regle > 0) erreur('Ce document a des règlements : supprimez-les d\'abord');
+      if (un("SELECT 1 AS x FROM documents WHERE origine_id = ? AND statut = 'valide'", id)) erreur('Un document validé en dépend');
+      return transaction(db, () => {
+        run("UPDATE documents SET statut = 'brouillon' WHERE id = ?", id);
+        run('DELETE FROM stock_mouvements WHERE document_id = ?', id);
+        return chargerDoc(id);
+      });
+    },
+    documents_supprimer({ id }, user) {
+      const d = chargerDoc(id);
+      autoriser(user, d.domaine === 'A' ? 'achats' : 'ventes', true);
+      if (d.statut === 'valide') erreur('Dévalidez le document avant de le supprimer');
+      run('DELETE FROM documents WHERE id = ?', id);
+      return true;
+    },
+    /** Crée un brouillon d'un autre type (devis -> facture, BL -> avoir...) en reprenant les lignes. */
+    documents_transformer({ id, type }, user) {
+      const d = chargerDoc(id);
+      if (!(SUITES[d.type] || []).includes(type)) erreur(`Transformation ${d.type} → ${type} impossible`);
+      if (d.statut !== 'valide' && !['DV', 'DA'].includes(d.type)) erreur('Validez d\'abord le document');
+      return api.documents_enregistrer({
+        domaine: d.domaine, type, tiers_id: d.tiers_id, depot_id: d.depot_id, remise_pct: d.remise_pct,
+        timbre_actif: d.timbre_actif, num_bon_cmd: d.num_bon_cmd, origine_id: d.id,
+        observation: `Issu de ${d.ref}`, lignes: d.lignes,
+      }, user);
+    },
+
+    // ---------- Règlements ----------
+    reglements_liste({ tiers_id, compte_id, du, au } = {}, user) {
+      autoriser(user, 'tresorerie');
+      const where = []; const p = [];
+      if (tiers_id) { where.push('r.tiers_id = ?'); p.push(tiers_id); }
+      if (compte_id) { where.push('r.compte_id = ?'); p.push(compte_id); }
+      if (du) { where.push('r.date >= ?'); p.push(du); }
+      if (au) { where.push('r.date <= ?'); p.push(au); }
+      return q(`SELECT r.*, t.nom_fr AS tiers_nom, c.nom_fr AS compte_nom,
+                  COALESCE((SELECT SUM(montant) FROM reglement_docs rd WHERE rd.reglement_id = r.id),0) AS affecte
+                FROM reglements r LEFT JOIN tiers t ON t.id = r.tiers_id JOIN comptes c ON c.id = r.compte_id
+                ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY r.date DESC, r.id DESC LIMIT 2000`, ...p);
+    },
+    reglements_enregistrer(data, user) {
+      autoriser(user, 'tresorerie', true);
+      const montant = num(data.montant);
+      if (!(montant > 0)) erreur('Montant invalide');
+      if (!data.compte_id) erreur('Choisissez un compte');
+      if (!['E', 'S'].includes(data.sens)) erreur('Sens invalide');
+      const docs = data.documents || []; // [{document_id, montant}]
+      const somme = docs.reduce((s, d) => s + num(d.montant), 0);
+      if (somme > montant + 0.001) erreur('Les affectations dépassent le montant du règlement');
+      return transaction(db, () => {
+        let id = data.id;
+        const date = data.date || aujourdhui();
+        if (id) {
+          run('UPDATE reglements SET date=?, tiers_id=?, compte_id=?, sens=?, mode=?, montant=?, num_piece=?, libelle=? WHERE id=?',
+            date, data.tiers_id || null, data.compte_id, data.sens, data.mode || 'E', montant, data.num_piece || null, data.libelle || null, id);
+          run('DELETE FROM reglement_docs WHERE reglement_id = ?', id);
+        } else {
+          id = Number(run('INSERT INTO reglements (date, tiers_id, compte_id, sens, mode, montant, num_piece, libelle, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
+            date, data.tiers_id || null, data.compte_id, data.sens, data.mode || 'E', montant, data.num_piece || null, data.libelle || null, user.id).lastInsertRowid);
+        }
+        for (const d of docs) {
+          if (!(num(d.montant) > 0)) continue;
+          const doc = un('SELECT net_a_payer, tiers_id FROM documents WHERE id = ?', d.document_id);
+          if (!doc || doc.tiers_id !== data.tiers_id) erreur('Document étranger au tiers du règlement');
+          const deja = un('SELECT COALESCE(SUM(montant),0) AS s FROM reglement_docs WHERE document_id = ? AND reglement_id <> ?', d.document_id, id).s;
+          if (deja + num(d.montant) > doc.net_a_payer + 0.001) erreur('Le règlement dépasse le reste à payer du document');
+          run('INSERT INTO reglement_docs (reglement_id, document_id, montant) VALUES (?,?,?)', id, d.document_id, num(d.montant));
+        }
+        return un('SELECT * FROM reglements WHERE id = ?', id);
+      });
+    },
+    reglements_supprimer({ id }, user) {
+      autoriser(user, 'tresorerie', true);
+      run('DELETE FROM reglements WHERE id = ?', id);
+      return true;
+    },
+    /** Documents à régler d'un tiers (pour l'affectation d'un règlement). */
+    tiers_impayes({ id }, user) {
+      autoriser(user, 'tresorerie');
+      return api.documents_liste({ tiers_id: id, statut: 'valide' }, { ...user, role: 'admin' })
+        .filter((d) => ['FA', 'FF', 'BL', 'BR'].includes(d.type) && d.reste > 0.001);
+    },
+    releve_tiers({ id }, user) {
+      autoriser(user, 'tiers');
+      const t = un('SELECT * FROM tiers WHERE id = ?', id);
+      const ev = [];
+      if (t.solde_initial) ev.push({ date: '0000-00-00', libelle: 'Solde initial', debit: t.solde_initial > 0 ? t.solde_initial : 0, credit: t.solde_initial < 0 ? -t.solde_initial : 0 });
+      for (const d of q("SELECT * FROM documents WHERE tiers_id = ? AND statut = 'valide' AND type IN ('BL','FA','AV','BR','FF','AF') ORDER BY date, id", id)) {
+        const s = SIGNE_SOLDE[d.type];
+        ev.push({ date: d.date, libelle: `${TYPES[d.domaine][d.type]} ${d.ref}`, debit: s > 0 ? d.net_a_payer : 0, credit: s < 0 ? d.net_a_payer : 0 });
+      }
+      for (const r of q('SELECT * FROM reglements WHERE tiers_id = ? ORDER BY date, id', id)) {
+        const diminue = (t.type === 'F') === (r.sens === 'S');
+        ev.push({ date: r.date, libelle: `Règlement ${r.num_piece || ''}`.trim(), debit: diminue ? 0 : r.montant, credit: diminue ? r.montant : 0 });
+      }
+      ev.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      let cumul = 0;
+      return ev.map((e) => { cumul = arrondi(cumul + e.debit - e.credit); return { ...e, solde: cumul }; });
+    },
+
+    // ---------- Stock ----------
+    stock_etat({ depot_id, recherche = '' } = {}, user) {
+      autoriser(user, 'stock');
+      const like = `%${recherche}%`;
+      return q(`SELECT a.id, a.code, a.designation_fr, a.unite, a.prix_achat, a.prix_vente, a.seuil_alerte,
+                  COALESCE(SUM(m.qte),0) AS qte
+                FROM articles a LEFT JOIN stock_mouvements m ON m.article_id = a.id ${depot_id ? 'AND m.depot_id = ' + Number(depot_id) : ''}
+                WHERE a.actif = 1 AND (a.code LIKE ? OR a.designation_fr LIKE ?) GROUP BY a.id ORDER BY a.designation_fr`, like, like)
+        .map((a) => ({ ...a, valeur: arrondi(a.qte * a.prix_achat), alerte: a.seuil_alerte > 0 && a.qte <= a.seuil_alerte }));
+    },
+    stock_mouvements({ article_id }, user) {
+      autoriser(user, 'stock');
+      return q(`SELECT m.*, d.nom_fr AS depot FROM stock_mouvements m JOIN depots d ON d.id = m.depot_id
+                WHERE m.article_id = ? ORDER BY m.date DESC, m.id DESC LIMIT 500`, article_id);
+    },
+    /** Inventaire : fixe la quantité réelle d'un article dans un dépôt en créant l'écart. */
+    stock_ajuster({ article_id, depot_id, qte_reelle, note }, user) {
+      autoriser(user, 'stock', true);
+      const ecart = num(qte_reelle) - stockDe(article_id, depot_id);
+      if (Math.abs(ecart) < 1e-9) return { ecart: 0 };
+      run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)',
+        aujourdhui(), article_id, depot_id, ecart, 'ajustement', note || 'Inventaire');
+      return { ecart };
+    },
+    stock_transferer({ article_id, depot_source, depot_dest, qte }, user) {
+      autoriser(user, 'stock', true);
+      if (depot_source === depot_dest) erreur('Dépôts identiques');
+      if (!(num(qte) > 0)) erreur('Quantité invalide');
+      if (stockDe(article_id, depot_source) < num(qte)) erreur('Stock insuffisant dans le dépôt source');
+      transaction(db, () => {
+        run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)', aujourdhui(), article_id, depot_source, -num(qte), 'transfert', 'Transfert sortant');
+        run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)', aujourdhui(), article_id, depot_dest, num(qte), 'transfert', 'Transfert entrant');
+      });
+      return true;
+    },
+
+    // ---------- Tableau de bord ----------
+    tableau_de_bord(_a, user) {
+      autoriser(user, 'accueil');
+      const mois = aujourdhui().slice(0, 7);
+      // Un bon (BL/BR) déjà facturé n'est pas compté deux fois : on ne garde que les documents sans suite facturée validée.
+      const somme = (types, domaine) => un(`SELECT COALESCE(SUM(total_ht * CASE WHEN type IN ('AV','AF') THEN -1 ELSE 1 END),0) AS s FROM documents d
+        WHERE domaine = ? AND statut = 'valide' AND type IN (${types.map(() => '?').join(',')}) AND date LIKE ?
+        AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type IN ('FA','FF'))`, domaine, ...types, `${mois}%`).s;
+      const clients = q("SELECT id FROM tiers WHERE type IN ('C','CF')").map((t) => api.tiers_solde({ id: t.id }, { role: 'admin' }).solde);
+      const fourn = q("SELECT id FROM tiers WHERE type IN ('F','CF')").map((t) => api.tiers_solde({ id: t.id }, { role: 'admin' }).solde);
+      const ventes = q(`SELECT substr(date,1,7) AS mois, SUM(total_ht * CASE WHEN type='AV' THEN -1 ELSE 1 END) AS ca FROM documents d
+        WHERE domaine='V' AND statut='valide' AND type IN ('FA','BL','AV')
+        AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type = 'FA')
+        GROUP BY mois ORDER BY mois DESC LIMIT 12`).reverse();
+      return {
+        ca_mois: arrondi(somme(['FA', 'BL', 'AV'], 'V')),
+        achats_mois: arrondi(somme(['FF', 'BR', 'AF'], 'A')),
+        creances: arrondi(clients.filter((s) => s > 0).reduce((a, b) => a + b, 0)),
+        dettes: arrondi(fourn.filter((s) => s > 0).reduce((a, b) => a + b, 0)),
+        valeur_stock: arrondi(un('SELECT COALESCE(SUM(s.q * a.prix_achat),0) AS v FROM (SELECT article_id, SUM(qte) AS q FROM stock_mouvements GROUP BY article_id) s JOIN articles a ON a.id = s.article_id').v),
+        tresorerie: arrondi(q('SELECT id FROM comptes').reduce((s, c) => s + api.compte_solde({ id: c.id }), 0)),
+        articles_en_alerte: q('SELECT a.id FROM articles a WHERE a.actif = 1 AND a.seuil_alerte > 0 AND COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) <= a.seuil_alerte').length,
+        factures_impayees: un("SELECT COUNT(*) AS n FROM documents d WHERE domaine='V' AND type='FA' AND statut='valide' AND net_a_payer - COALESCE((SELECT SUM(montant) FROM reglement_docs WHERE document_id = d.id),0) > 0.001").n,
+        ventes_par_mois: ventes,
+      };
+    },
+  };
+  return api;
+}
