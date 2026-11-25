@@ -6,6 +6,7 @@ import { creerGestion } from './gestion.js';
 import { creerControle } from './controle.js';
 import { creerAvance } from './avance.js';
 import { creerPostes } from './postes.js';
+import { creerHorsLigne } from './horsligne.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -558,11 +559,12 @@ export function creerApi(db) {
   Object.assign(api, creerControle(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc, hashMdp: null }));
   Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc, ext }));
   Object.assign(api, creerPostes(db, api, { autoriser, params, q, un, run, erreur, ext }));
+  Object.assign(api, creerHorsLigne(db, api, { autoriser, params, un, run }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
   const AFFAIRES = /^(documents|reglements|articles|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const ECRITURES = /(enregistrer|rejouer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {

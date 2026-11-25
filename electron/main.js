@@ -15,6 +15,7 @@ import { CLE_PUBLIQUE } from '../core/cle-publique.js';
 import { empreinteMachine } from '../core/licence.js';
 import { amorcerDemo } from '../core/demo.js';
 import { creerGestionnaire } from './licence.js';
+import { creerHorsLigne } from './horsligne.js';
 import { genererCertificat } from '../server/certificat.js';
 import { requeteEpinglee } from '../server/epingle.js';
 import { imprimerBrut, ecrirePort, lirePort, rendreHtml } from './materiel.js';
@@ -114,6 +115,10 @@ const EMPREINTE_CHANGEE = 'Le certificat du serveur a changé : ce n\'est peut-�
 const entetesPoste = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${jeton}`, 'X-Poste': os.hostname(), 'X-Poste-Id': idPoste(), 'X-Version': app.getVersion() });
 function messageReseau(e) { return e.code === 'EMPREINTE' ? EMPREINTE_CHANGEE : INTROUVABLE; }
 
+let horsLigne = null;
+const sonderServeur = async () => { try { await requeteEpinglee({ url: `${config.serveur}/api/identite`, methode: 'GET', empreinte: config.empreinte, delai: 1500 }); return true; } catch { return false; } };
+const modulePoste = () => (horsLigne ||= creerHorsLigne({ dossier: path.join(app.getPath('userData'), 'hors-ligne'), transport: appelDistant, sonder: sonderServeur, ouvrirBase, creerApi, poste: os.hostname() }));
+
 // Poste : les appels de l'interface sont transmis au serveur du magasin (HTTPS, empreinte épinglée).
 async function appelDistant(methode, args) {
   try {
@@ -124,7 +129,7 @@ async function appelDistant(methode, args) {
     if (methode === 'login' && d.ok) utilisateur = d.ok;
     if (r.statut === 401) { jeton = ''; utilisateur = null; }
     return d;
-  } catch (e) { return { erreur: messageReseau(e) }; }
+  } catch (e) { return e.code === 'EMPREINTE' ? { erreur: messageReseau(e) } : { erreur: messageReseau(e), reseau: true }; }
 }
 
 /** État du serveur vu par ce poste : joignable ? même version ? mise à jour disponible sur le serveur ? */
@@ -136,6 +141,11 @@ async function etatServeur() {
   } catch (e) { return { joignable: false, versionLocale: app.getVersion(), erreur: messageReseau(e) }; }
 }
 
+ipcMain.handle('hors_ligne_etat', async () => {
+  if (config?.role !== 'poste') return { hors: false, retour: false, en_attente: 0, conflits: [] };
+  const m = modulePoste(); await m.verifierRetour(); return m.etat();
+});
+ipcMain.handle('hors_ligne_acquitter', () => (config?.role === 'poste' ? modulePoste().acquitter() : false));
 ipcMain.handle('essai_etat', () => ({ essai, fin: essaiFin, duree: DUREE_ESSAI }));
 ipcMain.handle('licence_activer', async (_e, code) => {
   if (!estAdmin() || !gestionnaireLicence) return { erreur: 'À faire sur le PC principal, par un administrateur' };
@@ -149,7 +159,12 @@ ipcMain.handle('licence_machine', () => ({ machine: empreinteMachine(idMachine()
 
 ipcMain.handle('api', (_e, methode, args) => {
   if (String(methode).startsWith('_')) return { erreur: 'Méthode inconnue' };
-  if (config?.role === 'poste') return appelDistant(methode, args);
+  if (config?.role === 'poste') {
+    return modulePoste().appeler(methode, args).then((r) => {
+      if (methode === 'login' && r.ok) utilisateur = r.ok; else if (methode === 'logout' || r.code === 'POSTE') utilisateur = null; else if (methode === 'session') utilisateur = r.ok || null;
+      return r;
+    });
+  }
   if (!estPrincipal()) return { erreur: 'Jana n\'est pas encore configuré' };
   try {
     if (methode === 'login') { utilisateur = api.login(args); return { ok: utilisateur }; }

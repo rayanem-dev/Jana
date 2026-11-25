@@ -3,6 +3,8 @@
 // (client comptoir, ventes en attente, raccourcis par utilisateur, promotions « X achetés = Y offerts », points de fidélité).
 import { transaction } from './db.js';
 
+/** Sceau interne : marque un rejeu de vente hors ligne (jamais transmissible par le réseau). */
+export const SCEAU_HL = Symbol('hors_ligne');
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 export function creerCaisse(db, api, o) {
@@ -176,20 +178,29 @@ export function creerCaisse(db, api, o) {
 
     // ---------- Ticket ----------
     /** Valide un ticket : paiements (espèces avec rendu, carte, chèque, virement), bons d'achat de fidélité, crédit d'un avoir (échange). */
-    pos_valider_ticket({ lignes, tiers_id, remise_pct = 0, paiements = [], bons = [], avoir_id = null, superviseur = null }, user) {
+    pos_valider_ticket({ lignes, tiers_id, remise_pct = 0, paiements = [], bons = [], avoir_id = null, superviseur = null, hors_ligne = null }, user) {
       autoriser(user, 'caisse', true);
-      const session = sessionOuverte(user);
+      // `hors_ligne` n'est reconnu que s'il porte le sceau interne (impossible à fabriquer depuis le réseau) : rejeu par le serveur uniquement.
+      const hl = hors_ligne && hors_ligne[SCEAU_HL] ? hors_ligne : null;
+      let session = sessionOuverte(user);
+      // Vente faite hors ligne puis rejouée : la caisse est ouverte automatiquement si besoin, le prix et la date du moment sont conservés.
+      if (!session && hl) {
+        const compte = un("SELECT id FROM comptes WHERE type = 'C' AND bloque = 0 ORDER BY id LIMIT 1");
+        if (!compte) erreur('Compte de caisse introuvable');
+        const sid = Number(run('INSERT INTO sessions_caisse (user_id, compte_id, fond) VALUES (?,?,0)', user.id, compte.id).lastInsertRowid);
+        session = un('SELECT * FROM sessions_caisse WHERE id = ?', sid);
+      }
       if (!session) erreur('Ouvrez la caisse avant de vendre');
       const tiers = tiersVente(tiers_id);
       const comptoir = tiers.code === 'COMPTOIR';
       const norm = normaliser(lignes, tiers, user);
       if (!norm.length) erreur('Ticket vide');
-      if (!o.ext.permis(user, 'modif_prix', superviseur) && params().pos_modif_prix !== '1') {
+      if (!hl && !o.ext.permis(user, 'modif_prix', superviseur) && params().pos_modif_prix !== '1') {
         const l = norm.find((x) => !x.manuel && Math.abs(x.prix_ht - x.prix_ref) > 0.005);
         if (l) erreur(`Modification de prix non autorisée (${l.designation})`);
       }
-      if (num(remise_pct) > 0 && !o.ext.permis(user, 'remise_haute', superviseur) && num(remise_pct) > num(params().pos_remise_max, 100)) erreur('Remise supérieure au maximum autorisé');
-      const date = aujourdhui();
+      if (!hl && num(remise_pct) > 0 && !o.ext.permis(user, 'remise_haute', superviseur) && num(remise_pct) > num(params().pos_remise_max, 100)) erreur('Remise supérieure au maximum autorisé');
+      const date = hl?.date && /^\d{4}-\d{2}-\d{2}$/.test(hl.date) ? hl.date : aujourdhui();
       const all = promotions(norm, tiers, date);
       const tot = calculerTotaux({ lignes: all, remise_pct, exonere: !!tiers.exonere_tva }, params());
       const net = tot.net_a_payer;

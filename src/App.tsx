@@ -122,7 +122,7 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
           <button onClick={async () => { await appel('logout'); onSortie(); }}>{t('deconnexion')}</button>
         </nav>
         <main className="principal">
-          <Bandeau />
+          <Bandeau onReconnecter={async () => { await appel('logout'); onSortie(); }} />
           {page === 'accueil' && <Accueil />}
           {page === 'caisse' && <Caisse role={user.role} />}
           {page === 'ventes' && <Documents domaine="V" />}

@@ -122,4 +122,8 @@ export const D2: Record<string, E> = {
   lic_lecture_seule: t('Lecture seule', 'قراءة فقط'),
   essai_reset: t('remise à zéro dans', 'إعادة التهيئة بعد'), essai_avert: t('rien n\'est conservé : terminez votre essai', 'لا يُحتفظ بأي شيء: أنهِ تجربتك'),
   essai_acces: t('Version d\'essai — identifiant : demo · mot de passe : demo', 'نسخة تجريبية — المستخدم: demo · كلمة المرور: demo'),
+  // Vente hors ligne
+  hl_titre: t('Mode hors ligne : serveur injoignable, la caisse continue', 'وضع بدون اتصال: الخادم غير متاح، الصندوق يواصل العمل'), hl_en_attente: t('vente(s) en attente d\'envoi', 'عملية بيع في انتظار الإرسال'),
+  hl_retour: t('Le serveur est de nouveau joignable.', 'الخادم متاح من جديد.'), hl_reconnecter: t('Se reconnecter et envoyer', 'إعادة الاتصال والإرسال'),
+  hl_conflits: t('Ventes refusées par le serveur (à examiner)', 'مبيعات رفضها الخادم (للمراجعة)'), hl_compris: t('Compris', 'تم'),
 };

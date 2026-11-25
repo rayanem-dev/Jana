@@ -412,4 +412,14 @@ export const MIGRATIONS = [
   INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
     ('postes_delai_h', '2'), ('postes_auto', '1'), ('acces_navigateur', '1');
   `,
+  // 7 : ventes faites hors ligne (poste séparé du serveur) rejouées sans doublon
+  `
+  CREATE TABLE hors_ligne_recus (
+    uid TEXT PRIMARY KEY,                      -- identifiant unique de la vente, fixé par le poste
+    ref_locale TEXT,
+    document_id INTEGER REFERENCES documents(id),
+    poste TEXT,
+    recu_le TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];

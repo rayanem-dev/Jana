@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('gc', {
   changerServeur: () => ipcRenderer.invoke('changer_serveur'),
   chercherServeurs: () => ipcRenderer.invoke('chercher_serveurs'),
   testerServeur: (url) => ipcRenderer.invoke('tester_serveur', url),
+  horsLigne: { etat: () => ipcRenderer.invoke('hors_ligne_etat'), acquitter: () => ipcRenderer.invoke('hors_ligne_acquitter') },
   essai: () => ipcRenderer.invoke('essai_etat'),
   licence: { activer: (code) => ipcRenderer.invoke('licence_activer', code), verifier: () => ipcRenderer.invoke('licence_verifier'), machine: () => ipcRenderer.invoke('licence_machine') },
   installerMiseAJour: () => ipcRenderer.invoke('installer_mise_a_jour'),

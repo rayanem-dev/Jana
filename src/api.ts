@@ -17,6 +17,9 @@ export type Retour = { ok?: boolean | { poids_kg: number; stable: boolean }; rai
 
 export type Licence = { etat: string; places: number; bloquee: boolean; message: string; jours_restants?: number; expire?: string | null; client?: string; essai: boolean };
 
+export type Conflit = { uid: string; ref_locale?: string; erreur?: string; net_a_payer?: number; quand: string };
+export type EtatHorsLigne = { hors: boolean; retour: boolean; en_attente: number; conflits: Conflit[] };
+
 export type Poste = { id: string; login: string; nom?: string; role: string; poste: string; ip: string; debut: string; derniere: string; moi: boolean };
 
 declare global {
@@ -34,6 +37,7 @@ declare global {
       installerMiseAJour: () => Promise<{ ok?: boolean; erreur?: string }>;
       publierInstallateur: () => Promise<{ ok?: boolean | { version: string }; erreur?: string }>;
       etatInstallateur: () => Promise<{ version: string; taille: number } | null>;
+      horsLigne: { etat: () => Promise<EtatHorsLigne>; acquitter: () => Promise<boolean> };
       essai: () => Promise<{ essai: boolean; fin: number; duree: number }>;
       licence: { activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
       materiel: {
