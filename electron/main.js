@@ -183,7 +183,8 @@ ipcMain.handle('demarrage', async () => ({
   etat: config?.role === 'poste' ? await etatServeur() : null,
 }));
 ipcMain.handle('configurer', async (_e, { role, serveur, partage, empreinte }) => {
-  if (config) return { erreur: 'Ce PC est déjà configuré' };
+  // Idempotent : refaire « principal » sur un PC déjà principal (nouvel essai après une erreur de saisie) n'est pas une erreur.
+  if (config) return config.role === role && role === 'principal' ? { ok: true } : { erreur: 'Ce PC est déjà configuré' };
   if (role === 'principal') {
     config = { role, port: 5174, partage: partage !== false };
     ecrireConfig();

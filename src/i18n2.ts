@@ -126,4 +126,5 @@ export const D2: Record<string, E> = {
   hl_titre: t('Mode hors ligne : serveur injoignable, la caisse continue', 'وضع بدون اتصال: الخادم غير متاح، الصندوق يواصل العمل'), hl_en_attente: t('vente(s) en attente d\'envoi', 'عملية بيع في انتظار الإرسال'),
   hl_retour: t('Le serveur est de nouveau joignable.', 'الخادم متاح من جديد.'), hl_reconnecter: t('Se reconnecter et envoyer', 'إعادة الاتصال والإرسال'),
   hl_conflits: t('Ventes refusées par le serveur (à examiner)', 'مبيعات رفضها الخادم (للمراجعة)'), hl_compris: t('Compris', 'تم'),
+  as_err_magasin: t('Saisissez le nom du magasin', 'أدخل اسم المتجر'), as_err_login: t('Identifiant : 3 caractères au moins', 'اسم المستخدم: 3 أحرف على الأقل'), as_err_mdp: t('Mot de passe : 6 caractères au moins', 'كلمة المرور: 6 أحرف على الأقل'), as_err_egal: t('Le mot de passe doit être différent de l\'identifiant', 'يجب أن تختلف كلمة المرور عن اسم المستخدم'),
 };

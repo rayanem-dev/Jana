@@ -45,15 +45,24 @@ function Principal({ dem, onUser, onRetour }: { dem: Demarrage; onUser: (u: User
   const [f, setF] = useState({ magasin: '', nom: '', login: '', mdp: '', mdp2: '' });
   const [partage, setPartage] = useState(true);
   const [e, setE] = useState('');
+  const [enCours, setEnCours] = useState(false);
+  const [configure, setConfigure] = useState(!!dem.role);   // le rôle n'est enregistré qu'une fois, même après une erreur de saisie
   const maj = (k: keyof typeof f) => (ev: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: ev.target.value });
   const creer = async (ev: React.FormEvent) => {
     ev.preventDefault();
+    // Contrôles avant tout enregistrement (mêmes règles que le noyau).
+    const login = f.login.trim();
+    if (!f.magasin.trim()) { setE(t('as_err_magasin')); return; }
+    if (login.length < 3) { setE(t('as_err_login')); return; }
+    if (f.mdp.length < 6) { setE(t('as_err_mdp')); return; }
+    if (f.mdp === login) { setE(t('as_err_egal')); return; }
     if (f.mdp !== f.mdp2) { setE(t('as_mdp_diff')); return; }
+    setEnCours(true); setE('');
     try {
-      if (!dem.role) { const r = await window.gc!.configurer({ role: 'principal', partage }); if (r.erreur) throw new Error(r.erreur); }
+      if (!configure) { const r = await window.gc!.configurer({ role: 'principal', partage }); if (r.erreur) throw new Error(r.erreur); setConfigure(true); }
       await appel('installation_creer', { magasin: f.magasin, nom: f.nom, login: f.login, mdp: f.mdp });
-      onUser(await appel<User>('login', { login: f.login.trim(), mdp: f.mdp }));
-    } catch (x) { setE(msg(x)); }
+      onUser(await appel<User>('login', { login, mdp: f.mdp }));
+    } catch (x) { setE(msg(x)); } finally { setEnCours(false); }
   };
   return (
     <form onSubmit={creer} className="grille-form">
@@ -65,10 +74,10 @@ function Principal({ dem, onUser, onRetour }: { dem: Demarrage; onUser: (u: User
       <label className="champ"><span>{t('login')}</span><input value={f.login} onChange={maj('login')} autoComplete="username" required /></label>
       <label className="champ"><span>{t('mdp')}</span><input type="password" value={f.mdp} onChange={maj('mdp')} autoComplete="new-password" required /></label>
       <label className="champ"><span>{t('as_mdp2')}</span><input type="password" value={f.mdp2} onChange={maj('mdp2')} autoComplete="new-password" required /></label>
-      {!dem.role && <label className="case"><input type="checkbox" checked={partage} onChange={(ev) => setPartage(ev.target.checked)} /> {t('as_partager')}</label>}
+      {!configure && <label className="case"><input type="checkbox" checked={partage} onChange={(ev) => setPartage(ev.target.checked)} /> {t('as_partager')}</label>}
       <div className="actions">
         {onRetour && <button type="button" onClick={onRetour}>{t('as_retour')}</button>}
-        <button className="primaire" type="submit">{t('as_creer')}</button>
+        <button className="primaire" type="submit" disabled={enCours}>{t('as_creer')}</button>
       </div>
     </form>
   );
