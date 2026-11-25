@@ -150,6 +150,28 @@ export function creerApi(db) {
       return { id: u.id, login: u.login, nom: u.nom, role: u.role };
     },
 
+    // ---------- Installation (premier démarrage du PC principal) ----------
+    installation_etat() {
+      const p = un("SELECT valeur FROM parametres WHERE cle = 'installation'");
+      return { configure: !(p && p.valeur === 'attente'), magasin: params().societe_nom || '' };
+    },
+    /** Crée le magasin et son administrateur ; refusé une fois l'installation terminée. */
+    installation_creer({ magasin, login, nom, mdp }) {
+      if (api.installation_etat().configure) erreur('Ce magasin est déjà configuré');
+      login = String(login || '').trim();
+      if (!String(magasin || '').trim()) erreur('Nom du magasin obligatoire');
+      if (login.length < 3) erreur('Identifiant : 3 caractères au moins');
+      if (String(mdp || '').length < 6) erreur('Mot de passe : 6 caractères au moins');
+      if (String(mdp) === login) erreur('Le mot de passe doit différer de l\'identifiant');
+      return transaction(db, () => {
+        const id = Number(run('INSERT INTO users (login, mdp, nom, role) VALUES (?,?,?,?)', login, hashMdp(mdp), String(nom || '').trim() || login, 'admin').lastInsertRowid);
+        for (const [k, v] of [['societe_nom', String(magasin).trim()], ['installation', 'ok']]) {
+          run('INSERT INTO parametres (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', k, v);
+        }
+        return { id, login, nom: String(nom || '').trim() || login, role: 'admin' };
+      });
+    },
+
     // ---------- Paramètres ----------
     /** Paramètres sans danger (en-tête société, timbre) lisibles par tous les profils connectés. */
     parametres_publics: (_a, user) => {

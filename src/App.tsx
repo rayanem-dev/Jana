@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { appel } from './api';
+import { appel, type Demarrage } from './api';
+import Assistant, { Marque } from './Assistant';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
 import Articles from './pages/Articles';
@@ -24,28 +25,35 @@ export default function App() {
   const setLangue = (l: Langue) => { setLangueEtat(l); ecrire('gc_langue', l); };
   const setTheme = (x: string) => { setThemeEtat(x); ecrire('gc_theme', x); };
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [phase, setPhase] = useState<'chargement' | 'assistant' | 'connexion'>('chargement');
+  const [dem, setDem] = useState<Demarrage | null>(null);
+  // Application de bureau : rôle de ce PC (principal / poste) ; premier démarrage → assistant.
+  const demarrer = useCallback(async () => {
+    if (!window.gc) { setPhase('connexion'); return; }
+    const d = await window.gc.demarrage();
+    setDem(d);
+    if (!d.role) { setPhase('assistant'); return; }
+    if (d.role === 'principal' && !(await appel<{ configure: boolean }>('installation_etat')).configure) { setPhase('assistant'); return; }
+    setPhase('connexion');
+  }, []);
+  useEffect(() => { demarrer().catch(() => setPhase('connexion')); }, [demarrer]);
 
   useEffect(() => { document.documentElement.dir = langue === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = langue; document.title = 'Jana / جنى'; }, [langue]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  useEffect(() => { appel<User | null>('session').then(setUser).catch(() => setUser(null)); }, []);
+  useEffect(() => { if (phase === 'connexion') appel<User | null>('session').then(setUser).catch(() => setUser(null)); }, [phase]);
 
   return (
     <Ctx.Provider value={{ langue, setLangue }}>
-      {user === undefined ? null : user ? <Coque user={user} onSortie={() => setUser(null)} theme={theme} setTheme={setTheme} /> : <Connexion onUser={setUser} />}
+      {phase === 'chargement' ? null
+        : phase === 'assistant' && dem ? <Assistant dem={dem} onUser={(u) => { setUser(u); setPhase('connexion'); void demarrer(); }} onPoste={() => { setUser(undefined); void demarrer(); }} />
+        : user === undefined ? null
+        : user ? <Coque user={user} onSortie={() => setUser(null)} theme={theme} setTheme={setTheme} />
+        : <Connexion onUser={setUser} dem={dem} onChanger={() => { setUser(undefined); void demarrer(); }} />}
     </Ctx.Provider>
   );
 }
 
-function Marque({ grand }: { grand?: boolean }) {
-  return (
-    <div className={`marque${grand ? ' grand' : ''}`}>
-      <img src="./logo-jana.png" alt="" width={grand ? 96 : 34} height={grand ? 96 : 34} />
-      <div><strong>Jana</strong><span lang="ar">جنى</span></div>
-    </div>
-  );
-}
-
-function Connexion({ onUser }: { onUser: (u: User) => void }) {
+function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem: Demarrage | null; onChanger: () => void }) {
   const t = useT();
   const [login, setLogin] = useState('');
   const [mdp, setMdp] = useState('');
@@ -63,6 +71,10 @@ function Connexion({ onUser }: { onUser: (u: User) => void }) {
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
         <button className="primaire" type="submit">{t('connexion')}</button>
+        {dem?.role === 'poste' && (
+          <p className="doux petit">{t('as_serveur')} : <code>{dem.serveur}</code>{' '}
+            <button type="button" className="lien" onClick={async () => { if (confirm(t('as_changer_q'))) { await window.gc!.changerServeur(); onChanger(); } }}>{t('as_changer')}</button></p>
+        )}
       </form>
     </div>
   );

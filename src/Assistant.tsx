@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useState } from 'react';
+import { appel, type Demarrage, type Serveur } from './api';
+import { useT } from './i18n';
+import { Erreur, msg } from './ui';
+
+type User = { id: number; login: string; nom?: string; role: string };
+
+export function Marque({ grand }: { grand?: boolean }) {
+  return (
+    <div className={`marque${grand ? ' grand' : ''}`}>
+      <img src="./logo-jana.png" alt="" width={grand ? 96 : 34} height={grand ? 96 : 34} />
+      <div><strong>Jana</strong><span lang="ar">جنى</span></div>
+    </div>
+  );
+}
+
+const normaliser = (a: string) => {
+  let x = a.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//.test(x)) x = `http://${x}`;
+  if (!/:\d+$/.test(x)) x += ':5174';
+  return x;
+};
+
+/** Premier démarrage : choix du rôle de ce PC, création du magasin ou recherche du serveur. */
+export default function Assistant({ dem, onUser, onPoste }: { dem: Demarrage; onUser: (u: User) => void; onPoste: () => void }) {
+  const t = useT();
+  const [etape, setEtape] = useState<'role' | 'admin' | 'poste'>(dem.role === 'principal' ? 'admin' : 'role');
+  return (
+    <div className="connexion">
+      <div className="assistant">
+        <Marque grand />
+        <h1>{t('as_bienvenue')}</h1>
+        {etape === 'role' && (
+          <>
+            <p>{t('as_role_q')}</p>
+            <button className="choix" onClick={() => setEtape('admin')}><strong>{t('as_principal')}</strong><span>{t('as_principal_d')}</span></button>
+            <button className="choix" onClick={() => setEtape('poste')}><strong>{t('as_poste')}</strong><span>{t('as_poste_d')}</span></button>
+          </>
+        )}
+        {etape === 'admin' && <Principal dem={dem} onUser={onUser} onRetour={dem.role ? undefined : () => setEtape('role')} />}
+        {etape === 'poste' && <Poste onPoste={onPoste} onRetour={() => setEtape('role')} />}
+      </div>
+    </div>
+  );
+}
+
+function Principal({ dem, onUser, onRetour }: { dem: Demarrage; onUser: (u: User) => void; onRetour?: () => void }) {
+  const t = useT();
+  const [f, setF] = useState({ magasin: '', nom: '', login: '', mdp: '', mdp2: '' });
+  const [partage, setPartage] = useState(true);
+  const [e, setE] = useState('');
+  const maj = (k: keyof typeof f) => (ev: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: ev.target.value });
+  const creer = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (f.mdp !== f.mdp2) { setE(t('as_mdp_diff')); return; }
+    try {
+      if (!dem.role) { const r = await window.gc!.configurer({ role: 'principal', partage }); if (r.erreur) throw new Error(r.erreur); }
+      await appel('installation_creer', { magasin: f.magasin, nom: f.nom, login: f.login, mdp: f.mdp });
+      onUser(await appel<User>('login', { login: f.login.trim(), mdp: f.mdp }));
+    } catch (x) { setE(msg(x)); }
+  };
+  return (
+    <form onSubmit={creer} className="grille-form">
+      <h2>{t('as_admin')}</h2>
+      <p className="doux">{t('as_admin_d')}</p>
+      <Erreur texte={e} />
+      <label className="champ"><span>{t('as_magasin')}</span><input value={f.magasin} onChange={maj('magasin')} autoFocus required /></label>
+      <label className="champ"><span>{t('as_nom')}</span><input value={f.nom} onChange={maj('nom')} /></label>
+      <label className="champ"><span>{t('login')}</span><input value={f.login} onChange={maj('login')} autoComplete="username" required /></label>
+      <label className="champ"><span>{t('mdp')}</span><input type="password" value={f.mdp} onChange={maj('mdp')} autoComplete="new-password" required /></label>
+      <label className="champ"><span>{t('as_mdp2')}</span><input type="password" value={f.mdp2} onChange={maj('mdp2')} autoComplete="new-password" required /></label>
+      {!dem.role && <label className="case"><input type="checkbox" checked={partage} onChange={(ev) => setPartage(ev.target.checked)} /> {t('as_partager')}</label>}
+      <div className="actions">
+        {onRetour && <button type="button" onClick={onRetour}>{t('as_retour')}</button>}
+        <button className="primaire" type="submit">{t('as_creer')}</button>
+      </div>
+    </form>
+  );
+}
+
+function Poste({ onPoste, onRetour }: { onPoste: () => void; onRetour: () => void }) {
+  const t = useT();
+  const [liste, setListe] = useState<Serveur[] | null>(null);
+  const [manuel, setManuel] = useState('');
+  const [e, setE] = useState('');
+  const chercher = useCallback(() => { setListe(null); window.gc!.chercherServeurs().then(setListe).catch(() => setListe([])); }, []);
+  useEffect(() => { chercher(); }, [chercher]);
+  const relier = async (url: string) => {
+    setE('');
+    const test = await window.gc!.testerServeur(url);
+    if (test.erreur) { setE(test.erreur); return; }
+    const r = await window.gc!.configurer({ role: 'poste', serveur: url });
+    if (r.erreur) setE(r.erreur); else onPoste();
+  };
+  return (
+    <div className="grille-form">
+      <Erreur texte={e} />
+      {liste === null && <p className="doux">{t('as_recherche')}</p>}
+      {liste?.map((s) => (
+        <button key={s.url} className="choix" onClick={() => relier(s.url)}><strong>{s.nom || s.url}</strong><span>{s.url}{s.version ? ` · v${s.version}` : ''}</span></button>
+      ))}
+      {liste?.length === 0 && <p className="doux">{t('as_aucun')}</p>}
+      <label className="champ"><span>{t('as_adresse')}</span><input value={manuel} onChange={(ev) => setManuel(ev.target.value)} dir="ltr" /></label>
+      <div className="actions">
+        <button type="button" onClick={onRetour}>{t('as_retour')}</button>
+        <button type="button" onClick={chercher}>{t('as_encore')}</button>
+        <button className="primaire" type="button" disabled={!manuel.trim()} onClick={() => relier(normaliser(manuel))}>{t('as_relier')}</button>
+      </div>
+    </div>
+  );
+}

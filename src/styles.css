@@ -195,3 +195,15 @@ button.gros { min-height: 52px; font-size: 16px; padding: 10px 18px; }
 .slogan { margin: 0; text-align: center; color: var(--doux); font-size: 13px; }
 .connexion form { gap: 12px; }
 .large.champ { grid-column: 1 / -1; }
+
+/* Assistant de premier démarrage */
+.assistant { width: min(480px, 100%); background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 28px; display: grid; gap: 12px; }
+.assistant h1 { margin: 0; font-size: 20px; text-align: center; }
+.assistant h2 { margin: 0; font-size: 16px; }
+.assistant .grille-form { display: grid; gap: 12px; }
+.assistant .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.assistant .doux, .connexion .doux { color: var(--doux); margin: 0; font-size: 13px; }
+.connexion .petit { font-size: 12px; text-align: center; }
+button.choix { display: grid; gap: 4px; text-align: start; padding: 14px 16px; width: 100%; }
+button.choix span { font-size: 12px; color: var(--doux); }
+button.lien { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; cursor: pointer; }

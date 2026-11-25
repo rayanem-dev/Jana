@@ -1,6 +1,9 @@
 // Appel de l'API : par IPC dans l'application de bureau (window.gc), par HTTP sinon (navigateur / version en ligne).
 export type Reseau = { actif: boolean; port: number; urls: string[]; erreur?: string };
 
+export type Serveur = { nom: string; version: string; url: string };
+export type Demarrage = { role: 'principal' | 'poste' | null; serveur: string; ordinateur: string };
+
 export type Poste = { id: string; login: string; nom?: string; role: string; poste: string; ip: string; debut: string; derniere: string; moi: boolean };
 
 declare global {
@@ -10,6 +13,11 @@ declare global {
       sauvegarder: () => Promise<{ ok?: boolean; fichier?: string; erreur?: string }>;
       imprimer: () => Promise<boolean>;
       pdf: (nom: string) => Promise<{ ok?: boolean; fichier?: string }>;
+      demarrage: () => Promise<Demarrage>;
+      configurer: (o: { role: 'principal' | 'poste'; serveur?: string; partage?: boolean }) => Promise<{ ok?: boolean; erreur?: string }>;
+      changerServeur: () => Promise<{ ok?: boolean; erreur?: string }>;
+      chercherServeurs: () => Promise<Serveur[]>;
+      testerServeur: (url: string) => Promise<{ ok?: { nom: string; version: string }; erreur?: string }>;
       reseau: { etat: () => Promise<Reseau>; postes: () => Promise<Poste[]>; demarrer: (port?: number) => Promise<Reseau>; arreter: () => Promise<Reseau> };
     };
   }

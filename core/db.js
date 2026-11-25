@@ -32,10 +32,18 @@ export function transaction(db, fn) {
   }
 }
 
-export function ouvrirBase(chemin = ':memory:') {
+/**
+ * Ouvre (et migre) la base. Avec `premierDemarrage`, une base toute neuve ne contient aucun compte :
+ * l'assistant d'installation crée l'administrateur (plus de compte admin/admin par défaut).
+ */
+export function ouvrirBase(chemin = ':memory:', { premierDemarrage = false } = {}) {
   const db = new DatabaseSync(chemin);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  const neuve = db.prepare('PRAGMA user_version').get().user_version === 0;
   migrer(db);
+  if (neuve && premierDemarrage) {
+    db.exec("DELETE FROM users; INSERT INTO parametres (cle, valeur) VALUES ('installation', 'attente') ON CONFLICT(cle) DO UPDATE SET valeur = 'attente'");
+  }
   return db;
 }
 

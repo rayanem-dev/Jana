@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
 const SECURITE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' };
 
-export function demarrerServeur({ api, port = 5174, host = '127.0.0.1', racine, dureeSession = 12 * 3600e3, essaisMax = 8, fenetreEssais = 5 * 60e3 }) {
+export function demarrerServeur({ api, identite = null, port = 5174, host = '127.0.0.1', racine, dureeSession = 12 * 3600e3, essaisMax = 8, fenetreEssais = 5 * 60e3 }) {
   const sessions = new Map();   // jeton -> { user, poste, ip, debut, derniere }
   const echecs = new Map();     // ip -> [horodatages]
   const dist = racine ? path.resolve(racine) : null;
@@ -58,6 +58,8 @@ export function demarrerServeur({ api, port = 5174, host = '127.0.0.1', racine, 
         return envoyer(200, { ok: api[methode](args, s.user) });
       } catch (e) { return envoyer(400, { erreur: e.message }); }
     }
+    // Carte d'identité publique (nom du magasin, version) : sert aux postes pour reconnaître le serveur.
+    if (req.method === 'GET' && url.pathname === '/api/identite') return envoyer(200, { app: 'jana', ...(identite ? identite() : {}) });
     if (!dist) { res.writeHead(404, SECURITE); return res.end(); }
     let f = path.normalize(path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)));
     if (!f.startsWith(dist) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(dist, 'index.html');

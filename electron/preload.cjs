@@ -4,6 +4,11 @@ contextBridge.exposeInMainWorld('gc', {
   sauvegarder: () => ipcRenderer.invoke('sauvegarder'),
   imprimer: () => ipcRenderer.invoke('imprimer'),
   pdf: (nom) => ipcRenderer.invoke('pdf', nom),
+  demarrage: () => ipcRenderer.invoke('demarrage'),
+  configurer: (o) => ipcRenderer.invoke('configurer', o),
+  changerServeur: () => ipcRenderer.invoke('changer_serveur'),
+  chercherServeurs: () => ipcRenderer.invoke('chercher_serveurs'),
+  testerServeur: (url) => ipcRenderer.invoke('tester_serveur', url),
   reseau: {
     etat: () => ipcRenderer.invoke('reseau_etat'),
     postes: () => ipcRenderer.invoke('reseau_postes'),

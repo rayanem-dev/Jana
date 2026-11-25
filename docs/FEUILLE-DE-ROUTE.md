@@ -1,6 +1,6 @@
 # Feuille de route : poste client, licence, matériel (arrêtée avec le propriétaire, novembre 2026)
 
-Statut : **décisions prises, rien n'est encore codé.** Le noyau (lots 1 à 3, v0.3) est fait ; ce document décrit la suite.
+Statut : **phase A codée** (rôles, assistant, recherche du serveur) ; phases B à F à faire. Le noyau (lots 1 à 3, v0.3) est fait ; ce document décrit la suite.
 
 ## Décisions arrêtées
 
@@ -34,7 +34,7 @@ Statut : **décisions prises, rien n'est encore codé.** Le noyau (lots 1 à 3, 
 
 | Phase | Contenu | Dépend de |
 |---|---|---|
-| **A. Rôles** | Assistant de premier démarrage, rôle principal / poste, suppression de `admin`/`admin`, recherche du serveur, messages si injoignable | — |
+| **A. Rôles** (✔ codée, testée sous Linux) | Assistant de premier démarrage, rôle principal / poste, suppression de `admin`/`admin`, recherche du serveur, messages si injoignable | — |
 | **B. Postes** | Places, remplacement des absents, réservation, journal, chiffrement avec certificat épinglé, contrôle de version, mise à jour depuis le serveur | A |
 | **C. Matériel** | Imprimantes par type de document, impression directe du ticket, tiroir, boutons de test ; puis afficheur et balance | modèles réels |
 | **D. Fiabilité** | Sauvegarde automatique quotidienne (30 copies conservées) | — |
@@ -46,3 +46,11 @@ Statut : **décisions prises, rien n'est encore codé.** Le noyau (lots 1 à 3, 
 - Modèle d'imprimante à étiquettes, de lecteur de codes-barres, de balance.
 - Durée de tolérance sans Internet (7 jours proposés).
 - Contrat d'API du service de licences (à rédiger avant la phase E).
+
+## Phase A : ce qui existe (novembre 2026)
+- `ouvrirBase(chemin, { premierDemarrage: true })` : une base neuve n'a **aucun compte** ; `installation_etat` / `installation_creer` (noyau) créent le magasin et son administrateur (identifiant 3 caractères, mot de passe 6 au moins, différent de l'identifiant). Les tests et `npm run serveur` gardent l'ancien amorçage `admin` / `admin`.
+- `electron/main.js` : `config.json` dans le dossier de données (`role` principal ou poste). Une installation existante sans `config.json` devient principal automatiquement. Le poste transmet tous les appels au serveur (en-tête `X-Poste` = nom de l'ordinateur) et ne peut ni sauvegarder ni partager.
+- `server/decouverte.js` : le principal répond en UDP (port 41234) ; le poste diffuse « JANA? » et liste les magasins trouvés ; saisie manuelle de l'adresse en secours. `GET /api/identite` donne le nom du magasin et la version.
+- `src/Assistant.tsx` : choix du rôle, création du magasin (partage réseau coché par défaut), recherche du serveur ; l'écran de connexion d'un poste affiche le serveur et « Changer de serveur ».
+- Vérifié dans deux vrais Electron (Linux) : assistant, création, poste trouvé seul, base partagée, redémarrage, serveur coupé → message clair.
+- Reste pour B : chiffrement HTTPS, places, remplacement, journal, contrôle de version.
