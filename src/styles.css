@@ -221,3 +221,13 @@ button.lien { border: 0; background: none; color: var(--accent); padding: 0; tex
 .actions-ligne { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .doux { color: var(--doux); }
 .succes { background: rgba(26,127,75,.12); color: var(--ok); border: 1px solid var(--ok); border-radius: 6px; padding: 8px 12px; }
+
+/* Bandeau (essai, licence) */
+.bandeau { padding: 7px 14px; font-size: 13px; text-align: center; border-bottom: 1px solid var(--bord); }
+.bandeau.essai { background: rgba(239,205,131,.25); color: var(--texte); }
+.bandeau.info { background: rgba(239,205,131,.25); }
+.bandeau.urgent { background: var(--rose); color: #fff; font-weight: 600; }
+.connexion .bandeau { border-radius: 6px; border: 0; }
+body[data-essai] .impression::before { content: 'ESSAI'; display: block; text-align: center; font-weight: 800; letter-spacing: .3em; border: 2px solid #000; margin-bottom: 6px; }
+dl.detail { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 8px 0 0; }
+dl.detail dt { color: var(--doux); } dl.detail dd { margin: 0; }

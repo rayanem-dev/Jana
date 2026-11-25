@@ -1,0 +1,23 @@
+name: Installateur d'essai
+
+# Lancement manuel uniquement (ne se déclenche jamais sur un push).
+on:
+  workflow_dispatch:
+
+jobs:
+  essai:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:essai
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jana-Essai-Setup
+          path: release-essai/Jana-Essai-Setup-*.exe
+          if-no-files-found: error

@@ -17,7 +17,8 @@ export function cssImpression(): string {
 /** Imprime un ticket directement sur l'imprimante thermique réglée. Faux si aucune n'est réglée (repli : impression système). */
 export async function imprimerTicket(el: Element | null, tiroir = false): Promise<boolean> {
   if (!window.gc || !el) return false;
-  const r = await window.gc.materiel.ticket({ html: el.outerHTML, css: cssImpression(), tiroir });
+  const filigrane = document.body.dataset.essai ? '<div style="text-align:center;font-weight:800;letter-spacing:.3em;border:2px solid #000;margin:4px">ESSAI</div>' : '';
+  const r = await window.gc.materiel.ticket({ html: filigrane + el.outerHTML, css: cssImpression(), tiroir });
   if (r.erreur) throw new Error(r.erreur);
   return r.ok === true;
 }

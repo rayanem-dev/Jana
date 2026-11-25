@@ -3,3 +3,5 @@ dist/
 release/
 donnees/
 *.log
+electron/integrite.json
+release-essai/

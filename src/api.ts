@@ -15,6 +15,8 @@ export type Materiel = {
 };
 export type Retour = { ok?: boolean | { poids_kg: number; stable: boolean }; raison?: string; erreur?: string };
 
+export type Licence = { etat: string; places: number; bloquee: boolean; message: string; jours_restants?: number; expire?: string | null; client?: string; essai: boolean };
+
 export type Poste = { id: string; login: string; nom?: string; role: string; poste: string; ip: string; debut: string; derniere: string; moi: boolean };
 
 declare global {
@@ -32,6 +34,8 @@ declare global {
       installerMiseAJour: () => Promise<{ ok?: boolean; erreur?: string }>;
       publierInstallateur: () => Promise<{ ok?: boolean | { version: string }; erreur?: string }>;
       etatInstallateur: () => Promise<{ version: string; taille: number } | null>;
+      essai: () => Promise<{ essai: boolean; fin: number; duree: number }>;
+      licence: { activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
       materiel: {
         lire: () => Promise<Materiel>; ecrire: (m: Partial<Materiel>) => Promise<Materiel & { erreur?: string }>;
         imprimantes: () => Promise<{ nom: string; affiche: string; defaut: boolean }[]>;

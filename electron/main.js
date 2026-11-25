@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +10,11 @@ import { ouvrirBase } from '../core/db.js';
 import { creerApi } from '../core/api.js';
 import { repondreDecouverte, chercherServeurs } from '../server/decouverte.js';
 import { sauvegarder as faireSauvegarde, listerSauvegardes, sauvegardeDuJourManquante } from '../core/sauvegarde.js';
+import { verifierIntegrite } from '../core/integrite.js';
+import { CLE_PUBLIQUE } from '../core/cle-publique.js';
+import { empreinteMachine } from '../core/licence.js';
+import { amorcerDemo } from '../core/demo.js';
+import { creerGestionnaire } from './licence.js';
 import { genererCertificat } from '../server/certificat.js';
 import { requeteEpinglee } from '../server/epingle.js';
 import { imprimerBrut, ecrirePort, lirePort, rendreHtml } from './materiel.js';
@@ -39,15 +45,39 @@ function idPoste() {
 }
 const INTROUVABLE = 'Serveur introuvable : vérifiez que le PC principal est allumé et que Jana y est ouvert. / تعذّر الوصول إلى الخادم: تأكد من تشغيل الجهاز الرئيسي وفتح جنى عليه.';
 
+// Version d'essai : installateur à part (electron/mode.json), base en mémoire remise à zéro toutes les 20 minutes.
+const lireMode = () => { try { return JSON.parse(fs.readFileSync(path.join(dossier, 'mode.json'), 'utf8')).mode; } catch { return 'normal'; } };
+const essai = lireMode() === 'essai';
+const DUREE_ESSAI = 20 * 60e3;
+let essaiFin = 0;
+let gestionnaireLicence = null;
+
+function idMachine() {
+  try {
+    if (process.platform === 'win32') return /MachineGuid\s+REG_SZ\s+(\S+)/.exec(execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true }))[1];
+    return fs.readFileSync('/etc/machine-id', 'utf8').trim();
+  } catch { return os.hostname(); }
+}
+
 function demarrerBase() {
-  fs.mkdirSync(app.getPath('userData'), { recursive: true });
-  db = ouvrirBase(fichierBase(), { premierDemarrage: true });
-  api = creerApi(db);
+  if (essai) {
+    db = ouvrirBase(':memory:'); api = creerApi(db);
+    amorcerDemo(api, db);
+    Object.assign(api._lic, { essai: true, places: 1, etat: 'essai', bloquee: false });
+    essaiFin = Date.now() + DUREE_ESSAI;
+  } else {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    db = ouvrirBase(fichierBase(), { premierDemarrage: true });
+    api = creerApi(db);
+  }
 }
 
 async function lancerPrincipal() {
   demarrerBase();
   api._poste_principal({ id: 'principal', nom: os.hostname() });
+  if (essai) return;
+  gestionnaireLicence = creerGestionnaire({ dossier: app.getPath('userData'), api, cle: CLE_PUBLIQUE, machine: empreinteMachine(idMachine()), nomPc: os.hostname(), version: app.getVersion() });
+  await gestionnaireLicence.tictac();
   if (config.partage) { try { await demarrerReseau(config.port || 5174); } catch { /* l'onglet Réseau affiche l'état */ } }
 }
 
@@ -106,7 +136,19 @@ async function etatServeur() {
   } catch (e) { return { joignable: false, versionLocale: app.getVersion(), erreur: messageReseau(e) }; }
 }
 
+ipcMain.handle('essai_etat', () => ({ essai, fin: essaiFin, duree: DUREE_ESSAI }));
+ipcMain.handle('licence_activer', async (_e, code) => {
+  if (!estAdmin() || !gestionnaireLicence) return { erreur: 'À faire sur le PC principal, par un administrateur' };
+  try { return { ok: await gestionnaireLicence.activer(code) }; } catch (e) { return { erreur: e.message }; }
+});
+ipcMain.handle('licence_verifier', async () => {
+  if (!estAdmin() || !gestionnaireLicence) return { erreur: 'À faire sur le PC principal, par un administrateur' };
+  try { return { ok: await gestionnaireLicence.verifier() }; } catch (e) { return { erreur: `Vérification impossible : ${e.message}` }; }
+});
+ipcMain.handle('licence_machine', () => ({ machine: empreinteMachine(idMachine()), protegee: !!CLE_PUBLIQUE }));
+
 ipcMain.handle('api', (_e, methode, args) => {
+  if (String(methode).startsWith('_')) return { erreur: 'Méthode inconnue' };
   if (config?.role === 'poste') return appelDistant(methode, args);
   if (!estPrincipal()) return { erreur: 'Jana n\'est pas encore configuré' };
   try {
@@ -176,7 +218,7 @@ ipcMain.handle('installer_mise_a_jour', async () => {
 });
 // Principal : met l'installateur de la nouvelle version à disposition des postes.
 ipcMain.handle('installateur_publier', async () => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  if (!estAdmin() || essai) return { erreur: 'Accès refusé' };
   const r = await dialog.showOpenDialog(fenetre, { filters: [{ name: 'Installateur Jana', extensions: ['exe'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return { ok: false };
   const m = /(\d+\.\d+\.\d+)/.exec(path.basename(r.filePaths[0]));
@@ -195,14 +237,14 @@ const dossierSauv = () => path.join(app.getPath('userData'), 'sauvegardes');
 const dossierExtra = () => config?.sauvegarde?.dossier || '';
 let erreurSauvegarde = '';
 function sauvegardeAuto(force = false) {
-  if (!estPrincipal() || !db) return;
+  if (!estPrincipal() || !db || essai) return;
   erreurSauvegarde = '';
   for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
     try { if (force || sauvegardeDuJourManquante(d)) faireSauvegarde(db, d, { garder: 30 }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
   }
 }
 const etatSauvegarde = () => ({ dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [], erreur: erreurSauvegarde });
-ipcMain.handle('sauvegarde_etat', () => (estAdmin() ? etatSauvegarde() : { erreur: 'Accès refusé' }));
+ipcMain.handle('sauvegarde_etat', () => (estAdmin() && !essai ? etatSauvegarde() : { erreur: 'Accès refusé' }));
 ipcMain.handle('sauvegarde_maintenant', () => {
   if (!estAdmin()) return { erreur: 'Accès refusé' };
   erreurSauvegarde = '';
@@ -235,7 +277,7 @@ ipcMain.handle('sauvegarde_restaurer', async (_e, { fichier, extra }) => {
 });
 
 ipcMain.handle('sauvegarder', async () => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  if (!estAdmin() || essai) return { erreur: essai ? 'Indisponible dans la version d\'essai' : 'Accès refusé' };
   const stamp = new Date().toISOString().slice(0, 10);
   const r = await dialog.showSaveDialog(fenetre, { defaultPath: `sauvegarde-jana-${stamp}.db`, filters: [{ name: 'Base Jana', extensions: ['db'] }] });
   if (r.canceled || !r.filePath) return { ok: false };
@@ -249,7 +291,7 @@ const etatReseau = () => (reseau ? { actif: true, port: reseau.port, urls: adres
 ipcMain.handle('reseau_etat', () => etatReseau());
 ipcMain.handle('reseau_postes', () => (estAdmin() && reseau ? reseau.postes() : []));
 ipcMain.handle('reseau_demarrer', async (_e, port) => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  if (!estAdmin() || essai) return { erreur: essai ? 'Indisponible dans la version d\'essai' : 'Accès refusé' };
   if (reseau) return etatReseau();
   try {
     await demarrerReseau(port);
@@ -350,10 +392,27 @@ function creerFenetre() {
 }
 
 app.whenReady().then(async () => {
+  // Intégrité : l'installateur embarque les empreintes de tous ses fichiers ; une modification est refusée.
+  if (app.isPackaged) {
+    let ecarts = ['empreintes absentes'];
+    try { ecarts = verifierIntegrite(path.join(dossier, '..'), JSON.parse(fs.readFileSync(path.join(dossier, 'integrite.json'), 'utf8'))); } catch { /* ecarts garde la valeur d'erreur */ }
+    if (ecarts.length) { dialog.showErrorBox('Jana', 'Les fichiers de l\'application ont été modifiés ou sont incomplets. Réinstallez Jana.'); app.exit(1); return; }
+  }
+  if (essai) {
+    config = { role: 'principal', partage: false };
+    await lancerPrincipal();
+    setInterval(() => {
+      if (Date.now() < essaiFin) return;
+      utilisateur = null; demarrerBase(); api._poste_principal({ id: 'principal', nom: os.hostname() });
+      fenetre?.webContents.reload();
+    }, 1000).unref();
+    creerFenetre();
+    return;
+  }
   try { config = JSON.parse(fs.readFileSync(fichierConfig(), 'utf8')); } catch { config = null; }
   // Installation d'une ancienne version : la base existe déjà, ce PC est le principal.
   if (!config && fs.existsSync(fichierBase())) { config = { role: 'principal', port: 5174, partage: false }; ecrireConfig(); }
-  if (config?.role === 'principal') { await lancerPrincipal(); sauvegardeAuto(); setInterval(() => sauvegardeAuto(), 3600e3).unref(); }
+  if (config?.role === 'principal') { await lancerPrincipal(); sauvegardeAuto(); setInterval(() => { sauvegardeAuto(); void gestionnaireLicence?.tictac(); }, 3600e3).unref(); }
   creerFenetre();
 });
 app.on('window-all-closed', () => { arreterReseau(); app.quit(); });

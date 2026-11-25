@@ -146,7 +146,9 @@ export function creerApi(db) {
   // Les méthodes dont le nom commence par « _ » sont internes (serveur, application de bureau) : jamais appelables à distance.
   const api = {
     _lic: { places: 999, bloquee: false, message: '' },   // renseigné par l'application selon la licence signée
+    licence_etat: (_a, user) => { autoriser(user, 'accueil'); const { places, bloquee, message, etat, jours_restants, expire, client, essai } = api._lic; return { places, bloquee, message, etat: etat || 'non_protegee', jours_restants, expire, client, essai: !!essai }; },
     _param: (cle) => params()[cle],
+    _param_ecrire: (cle, valeur) => run('INSERT INTO parametres (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', cle, String(valeur)),
     // ---------- Session ----------
     login({ login, mdp }) {
       const u = un('SELECT * FROM users WHERE login = ? AND actif = 1', String(login || ''));
@@ -557,5 +559,15 @@ export function creerApi(db) {
   Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc, ext }));
   Object.assign(api, creerPostes(db, api, { autoriser, params, q, un, run, erreur, ext }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
+
+  // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
+  const AFFAIRES = /^(documents|reglements|articles|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
+  const ECRITURES = /(enregistrer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  for (const [nom, f] of Object.entries(api)) {
+    if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
+    if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {
+      api[nom] = (...a) => { if (api._lic.bloquee) erreur(api._lic.message || 'Licence : mode lecture seule'); return f(...a); };
+    }
+  }
   return api;
 }

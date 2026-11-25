@@ -6,6 +6,7 @@ import Promotions from './Promotions';
 import ReseauPostes from './Reseau';
 import Sauvegarde from './Sauvegarde';
 import MaterielPage from './Materiel';
+import LicencePage from './Licence';
 
 type U = { id?: number; login: string; nom?: string; role: string; actif: number; mdp?: string };
 type Cloture = { annee: number; mois: number; domaine: string };
@@ -29,7 +30,7 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
   const sauverParams = async () => { try { await appel('parametres_ecrire', p); setE(''); info('✓'); } catch (x) { setE(msg(x)); } };
   const changerMdp = async () => { try { await appel('users_changer_mdp', mdp); setMdp({ ancien: '', nouveau: '' }); setE(''); info('✓'); } catch (x) { setE(msg(x)); } };
 
-  const onglets = [{ cle: 'general', titre: t('onglet_general') }, ...(admin ? [{ cle: 'societe', titre: t('societe') }, { cle: 'calculs', titre: t('marges_defaut') }, { cle: 'caisse', titre: t('caisse_pos') }, { cle: 'utilisateurs', titre: t('utilisateurs') }, { cle: 'clotures', titre: t('clotures') }, { cle: 'modules', titre: t('modules') }, { cle: 'reseau', titre: t('reseau') }, ...(estBureau() ? [{ cle: 'materiel', titre: t('onglet_materiel') }, { cle: 'sauvegarde', titre: t('onglet_sauvegarde') }] : [])] : [])];
+  const onglets = [{ cle: 'general', titre: t('onglet_general') }, ...(admin ? [{ cle: 'societe', titre: t('societe') }, { cle: 'calculs', titre: t('marges_defaut') }, { cle: 'caisse', titre: t('caisse_pos') }, { cle: 'utilisateurs', titre: t('utilisateurs') }, { cle: 'clotures', titre: t('clotures') }, { cle: 'modules', titre: t('modules') }, { cle: 'reseau', titre: t('reseau') }, { cle: 'licence', titre: t('onglet_licence') }, ...(estBureau() ? [{ cle: 'materiel', titre: t('onglet_materiel') }, { cle: 'sauvegarde', titre: t('onglet_sauvegarde') }] : [])] : [])];
   const barreSauver = <div className="pied" style={{ marginTop: 10 }}><button className="primaire" onClick={sauverParams}>{t('enregistrer')}</button></div>;
 
   return (
@@ -101,6 +102,7 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
       {admin && onglet === 'reseau' && <ReseauPostes />}
       {admin && onglet === 'sauvegarde' && <Sauvegarde />}
       {admin && onglet === 'materiel' && <MaterielPage />}
+      {admin && onglet === 'licence' && <LicencePage />}
     </>
   );
 }

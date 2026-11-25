@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel, type Demarrage } from './api';
 import Assistant, { Marque, MiseAJour } from './Assistant';
+import Bandeau, { CompteARebours, useEssai } from './Bandeau';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
 import Articles from './pages/Articles';
@@ -58,6 +59,7 @@ export default function App() {
 function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem: Demarrage | null; onChanger: () => void }) {
   const t = useT();
   const [login, setLogin] = useState('');
+  const essai = useEssai();
   const [mdp, setMdp] = useState('');
   const [e, setE] = useState('');
   const entrer = async (ev: React.FormEvent) => {
@@ -69,6 +71,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
       <form onSubmit={entrer}>
         <Marque grand />
         <p className="slogan">{t('slogan')}</p>
+        {essai && <><CompteARebours reste={essai.reste} /><p className="doux petit">{t('essai_acces')}</p></>}
         <Erreur texte={e} />
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
@@ -119,6 +122,7 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
           <button onClick={async () => { await appel('logout'); onSortie(); }}>{t('deconnexion')}</button>
         </nav>
         <main className="principal">
+          <Bandeau />
           {page === 'accueil' && <Accueil />}
           {page === 'caisse' && <Caisse role={user.role} />}
           {page === 'ventes' && <Documents domaine="V" />}
