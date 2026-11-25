@@ -12,7 +12,7 @@ export function Marque({ grand }: { grand?: boolean }) {
 
 const normaliser = (a: string) => {
   let x = a.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//.test(x)) x = `http://${x}`;
+  if (!/^https:\/\//.test(x)) x = `https://${x.replace(/^http:\/\//, '')}`;
   if (!/:\d+$/.test(x)) x += ':5174';
   return x;
 };
@@ -85,7 +85,7 @@ function Poste({ onPoste, onRetour }: { onPoste: () => void; onRetour: () => voi
     setE('');
     const test = await window.gc!.testerServeur(url);
     if (test.erreur) { setE(test.erreur); return; }
-    const r = await window.gc!.configurer({ role: 'poste', serveur: url });
+    const r = await window.gc!.configurer({ role: 'poste', serveur: url, empreinte: test.ok!.empreinte });
     if (r.erreur) setE(r.erreur); else onPoste();
   };
   return (
@@ -93,7 +93,7 @@ function Poste({ onPoste, onRetour }: { onPoste: () => void; onRetour: () => voi
       <Erreur texte={e} />
       {liste === null && <p className="doux">{t('as_recherche')}</p>}
       {liste?.map((s) => (
-        <button key={s.url} className="choix" onClick={() => relier(s.url)}><strong>{s.nom || s.url}</strong><span>{s.url}{s.version ? ` · v${s.version}` : ''}</span></button>
+        <button key={s.url} className="choix" onClick={() => relier(s.url)}><strong>{s.nom || s.url}</strong><span>{s.url}{s.version ? ` · v${s.version}` : ''}{s.empreinte ? ` · ${t('as_empreinte')} ${s.empreinte.split(':').slice(0, 4).join(':')}` : ''}</span></button>
       ))}
       {liste?.length === 0 && <p className="doux">{t('as_aucun')}</p>}
       <label className="champ"><span>{t('as_adresse')}</span><input value={manuel} onChange={(ev) => setManuel(ev.target.value)} dir="ltr" /></label>
@@ -101,6 +101,32 @@ function Poste({ onPoste, onRetour }: { onPoste: () => void; onRetour: () => voi
         <button type="button" onClick={onRetour}>{t('as_retour')}</button>
         <button type="button" onClick={chercher}>{t('as_encore')}</button>
         <button className="primaire" type="button" disabled={!manuel.trim()} onClick={() => relier(normaliser(manuel))}>{t('as_relier')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Poste dont la version diffère de celle du serveur : mise à jour téléchargée depuis le serveur. */
+export function MiseAJour({ dem, onChanger }: { dem: Demarrage; onChanger: () => void }) {
+  const t = useT();
+  const [e, setE] = useState('');
+  const [attente, setAttente] = useState(false);
+  const lancer = async () => {
+    setE(''); setAttente(true);
+    const r = await window.gc!.installerMiseAJour();
+    if (r.erreur) { setE(r.erreur); setAttente(false); }
+  };
+  return (
+    <div className="connexion">
+      <div className="assistant">
+        <Marque grand />
+        <h1>{t('as_maj_titre')}</h1>
+        <p>{t('as_maj_texte').replace('{l}', dem.version).replace('{s}', dem.etat?.versionServeur || '?')}</p>
+        <Erreur texte={e} />
+        <div className="actions">
+          <button type="button" onClick={onChanger}>{t('as_changer')}</button>
+          <button className="primaire" type="button" disabled={attente} onClick={lancer}>{attente ? t('as_maj_encours') : t('as_maj_bouton')}</button>
+        </div>
       </div>
     </div>
   );

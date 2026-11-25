@@ -218,3 +218,6 @@ button.lien { border: 0; background: none; color: var(--accent); padding: 0; tex
 .connexion input { background: #0b1830; }
 .connexion .erreur { background: rgba(190,76,101,.18); color: #ffd3dc; border-color: var(--rose); }
 .connexion button.primaire { font-weight: 600; }
+.actions-ligne { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.doux { color: var(--doux); }
+.succes { background: rgba(26,127,75,.12); color: var(--ok); border: 1px solid var(--ok); border-radius: 6px; padding: 8px 12px; }

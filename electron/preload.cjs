@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('gc', {
   changerServeur: () => ipcRenderer.invoke('changer_serveur'),
   chercherServeurs: () => ipcRenderer.invoke('chercher_serveurs'),
   testerServeur: (url) => ipcRenderer.invoke('tester_serveur', url),
+  installerMiseAJour: () => ipcRenderer.invoke('installer_mise_a_jour'),
+  publierInstallateur: () => ipcRenderer.invoke('installateur_publier'),
+  etatInstallateur: () => ipcRenderer.invoke('installateur_etat'),
   reseau: {
     etat: () => ipcRenderer.invoke('reseau_etat'),
     postes: () => ipcRenderer.invoke('reseau_postes'),

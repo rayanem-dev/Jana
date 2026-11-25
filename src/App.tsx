@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel, type Demarrage } from './api';
-import Assistant, { Marque } from './Assistant';
+import Assistant, { Marque, MiseAJour } from './Assistant';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
 import Articles from './pages/Articles';
@@ -25,7 +25,7 @@ export default function App() {
   const setLangue = (l: Langue) => { setLangueEtat(l); ecrire('gc_langue', l); };
   const setTheme = (x: string) => { setThemeEtat(x); ecrire('gc_theme', x); };
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [phase, setPhase] = useState<'chargement' | 'assistant' | 'connexion'>('chargement');
+  const [phase, setPhase] = useState<'chargement' | 'assistant' | 'maj' | 'connexion'>('chargement');
   const [dem, setDem] = useState<Demarrage | null>(null);
   // Application de bureau : rôle de ce PC (principal / poste) ; premier démarrage → assistant.
   const demarrer = useCallback(async () => {
@@ -33,6 +33,7 @@ export default function App() {
     const d = await window.gc.demarrage();
     setDem(d);
     if (!d.role) { setPhase('assistant'); return; }
+    if (d.role === 'poste' && d.etat?.versionDifferente) { setPhase('maj'); return; }
     if (d.role === 'principal' && !(await appel<{ configure: boolean }>('installation_etat')).configure) { setPhase('assistant'); return; }
     setPhase('connexion');
   }, []);
@@ -45,6 +46,7 @@ export default function App() {
   return (
     <Ctx.Provider value={{ langue, setLangue }}>
       {phase === 'chargement' ? null
+        : phase === 'maj' && dem ? <MiseAJour dem={dem} onChanger={async () => { await window.gc!.changerServeur(); setUser(undefined); void demarrer(); }} />
         : phase === 'assistant' && dem ? <Assistant dem={dem} onUser={(u) => { setUser(u); setPhase('connexion'); void demarrer(); }} onPoste={() => { setUser(undefined); void demarrer(); }} />
         : user === undefined ? null
         : user ? <Coque user={user} onSortie={() => setUser(null)} theme={theme} setTheme={setTheme} />
@@ -71,6 +73,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
         <button className="primaire" type="submit">{t('connexion')}</button>
+        {dem?.role === 'poste' && dem.etat && !dem.etat.joignable && <Erreur texte={dem.etat.erreur || ''} />}
         {dem?.role === 'poste' && (
           <p className="doux petit">{t('as_serveur')} : <code>{dem.serveur}</code>{' '}
             <button type="button" className="lien" onClick={async () => { if (confirm(t('as_changer_q'))) { await window.gc!.changerServeur(); onChanger(); } }}>{t('as_changer')}</button></p>

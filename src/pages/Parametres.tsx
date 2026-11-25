@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { appel, estBureau, type Poste, type Reseau } from '../api';
+import { appel, estBureau } from '../api';
 import { useLangue, useT } from '../i18n';
 import { Case, Champ, Erreur, Modal, Onglets, Table, msg, useCharge } from '../ui';
 import Promotions from './Promotions';
+import ReseauPostes from './Reseau';
 
 type U = { id?: number; login: string; nom?: string; role: string; actif: number; mdp?: string };
 type Cloture = { annee: number; mois: number; domaine: string };
@@ -185,40 +186,6 @@ function Modules({ onChange }: { onChange: () => void }) {
       <Erreur texte={e} />
       <div className="grille">{m.tous.map((x) => <Case key={x} label={t(`mod_${x}`)} valeur={actifs.includes(x)} onChange={(v) => setSel(v ? [...actifs, x] : actifs.filter((y) => y !== x))} />)}</div>
       <div className="pied" style={{ marginTop: 10 }}><button className="primaire" disabled={!sel} onClick={sauver}>{t('enregistrer')}</button></div>
-    </div>
-  );
-}
-
-function ReseauPostes() {
-  const t = useT();
-  const [etat, setEtat] = useState<Reseau>({ actif: false, port: 0, urls: [] });
-  const [postes, setPostes] = useState<Poste[]>([]);
-  const [e, setE] = useState('');
-  const bureau = estBureau();
-  const charger = async () => {
-    try {
-      if (bureau) { setEtat(await window.gc!.reseau.etat()); setPostes(await window.gc!.reseau.postes()); } else setPostes(await appel<Poste[]>('postes_connectes'));
-    } catch { /* hors réseau : rien à afficher */ }
-  };
-  useEffect(() => { charger(); const i = setInterval(charger, 5000); return () => clearInterval(i); }, []);
-  const agir = async (f: () => Promise<Reseau>) => { const r = await f(); if (r.erreur) setE(r.erreur); else { setE(''); setEtat(r); } };
-  return (
-    <div className="graphe">
-      <Erreur texte={e} />
-      {bureau && (
-        <>
-          <div className="pied" style={{ justifyContent: 'flex-start' }}>
-            {etat.actif ? <button className="danger" onClick={() => agir(() => window.gc!.reseau.arreter())}>{t('arreter_reseau')}</button> : <button className="primaire" onClick={() => agir(() => window.gc!.reseau.demarrer())}>{t('demarrer_reseau')}</button>}
-          </div>
-          {etat.actif && <><p>{t('adresses_reseau')}</p><ul>{etat.urls.map((u) => <li key={u}><code>{u}</code></li>)}</ul></>}
-        </>
-      )}
-      <h3>{t('postes')}</h3>
-      <Table<Poste> lignes={postes} cols={[
-        { titre: t('poste'), rendu: (x) => x.poste || x.ip }, { titre: t('login'), rendu: (x) => x.login }, { titre: t('profil'), rendu: (x) => x.role }, { titre: 'IP', rendu: (x) => x.ip },
-        { titre: t('date'), rendu: (x) => x.derniere.slice(11, 19) },
-        { titre: '', rendu: (x) => (!bureau && !x.moi ? <button onClick={async () => { await appel('deconnecter_poste', { id: x.id }); charger(); }}>{t('deconnecter')}</button> : '') },
-      ]} />
     </div>
   );
 }

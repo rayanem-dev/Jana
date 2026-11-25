@@ -41,8 +41,8 @@ export function chercherServeurs({ portUdp = PORT_DECOUVERTE, delai = 1500, adre
       try {
         const d = JSON.parse(msg.toString());
         if (d.jana !== 1 || !d.port) return;
-        const url = `http://${rinfo.address}:${d.port}`;
-        trouves.set(url, { nom: String(d.nom || ''), version: String(d.version || ''), url });
+        const url = `https://${rinfo.address}:${d.port}`;
+        trouves.set(url, { nom: String(d.nom || ''), version: String(d.version || ''), empreinte: String(d.empreinte || ''), url });
       } catch { /* réponse étrangère ignorée */ }
     });
     sock.on('error', () => { try { sock.close(); } catch { /* déjà fermé */ } ok([...trouves.values()]); });

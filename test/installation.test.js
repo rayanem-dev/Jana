@@ -41,10 +41,10 @@ test('identité publique du serveur et installation impossible depuis le réseau
 });
 
 test('découverte : un poste trouve le serveur sans saisir d\'adresse', async () => {
-  const rep = await repondreDecouverte({ infos: () => ({ nom: 'Supérette Nour', port: 5174, version: '0.4.0' }), portUdp: 0, host: '127.0.0.1' });
+  const rep = await repondreDecouverte({ infos: () => ({ nom: 'Supérette Nour', port: 5174, version: '0.4.0', empreinte: 'AA:BB' }), portUdp: 0, host: '127.0.0.1' });
   try {
     const l = await chercherServeurs({ portUdp: rep.port, delai: 400, adresses: ['127.0.0.1'] });
-    assert.deepEqual(l, [{ nom: 'Supérette Nour', version: '0.4.0', url: 'http://127.0.0.1:5174' }]);
+    assert.deepEqual(l, [{ nom: 'Supérette Nour', version: '0.4.0', empreinte: 'AA:BB', url: 'https://127.0.0.1:5174' }]);
   } finally { await rep.fermer(); }
   assert.deepEqual(await chercherServeurs({ portUdp: 9, delai: 200, adresses: ['127.0.0.1'] }), []);
 });
