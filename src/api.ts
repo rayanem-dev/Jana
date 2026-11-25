@@ -5,6 +5,16 @@ export type Serveur = { nom: string; version: string; url: string; empreinte: st
 export type EtatServeur = { joignable: boolean; nom?: string; versionServeur?: string; versionLocale: string; versionDifferente?: boolean; installateur?: { version: string } | null; erreur?: string };
 export type Demarrage = { role: 'principal' | 'poste' | null; serveur: string; ordinateur: string; version: string; etat: EtatServeur | null };
 
+export type Sauv = { fichier: string; date: string; taille: number; modifie: string };
+export type EtatSauv = { dossier: string; extra: string; liste: Sauv[]; listeExtra: Sauv[]; erreur: string };
+
+export type Materiel = {
+  imprimante_ticket: string; imprimante_a4: string; imprimante_etiquettes: string; largeur_ticket: number; tiroir_auto: boolean; ticket_auto: boolean;
+  afficheur: { actif: boolean; port: string; baud: number; protocole: 'cd5220' | 'simple'; largeur: number };
+  balance: { actif: boolean; port: string; baud: number; requete: string };
+};
+export type Retour = { ok?: boolean | { poids_kg: number; stable: boolean }; raison?: string; erreur?: string };
+
 export type Poste = { id: string; login: string; nom?: string; role: string; poste: string; ip: string; debut: string; derniere: string; moi: boolean };
 
 declare global {
@@ -12,7 +22,7 @@ declare global {
     gc?: {
       appel: (m: string, a?: unknown) => Promise<{ ok?: any; erreur?: string }>;
       sauvegarder: () => Promise<{ ok?: boolean; fichier?: string; erreur?: string }>;
-      imprimer: () => Promise<boolean>;
+      imprimer: (type?: 'a4' | 'etiquettes' | 'ticket') => Promise<boolean>;
       pdf: (nom: string) => Promise<{ ok?: boolean; fichier?: string }>;
       demarrage: () => Promise<Demarrage>;
       configurer: (o: { role: 'principal' | 'poste'; serveur?: string; partage?: boolean; empreinte?: string }) => Promise<{ ok?: boolean; erreur?: string }>;
@@ -22,6 +32,14 @@ declare global {
       installerMiseAJour: () => Promise<{ ok?: boolean; erreur?: string }>;
       publierInstallateur: () => Promise<{ ok?: boolean | { version: string }; erreur?: string }>;
       etatInstallateur: () => Promise<{ version: string; taille: number } | null>;
+      materiel: {
+        lire: () => Promise<Materiel>; ecrire: (m: Partial<Materiel>) => Promise<Materiel & { erreur?: string }>;
+        imprimantes: () => Promise<{ nom: string; affiche: string; defaut: boolean }[]>;
+        tester: (type: 'ticket' | 'a4' | 'etiquettes' | 'tiroir' | 'afficheur') => Promise<Retour>;
+        ticket: (o: { html: string; css: string; tiroir?: boolean }) => Promise<Retour>; tiroir: () => Promise<Retour>;
+        afficheur: (o: { g1?: string; d1?: string; g2?: string; d2?: string }) => Promise<Retour>; peser: () => Promise<Retour>;
+      };
+      sauvegarde: { etat: () => Promise<EtatSauv>; maintenant: () => Promise<EtatSauv>; dossier: (effacer?: boolean) => Promise<EtatSauv>; restaurer: (f: string, extra?: boolean) => Promise<{ ok?: boolean; erreur?: string }> };
       reseau: { etat: () => Promise<Reseau>; postes: () => Promise<Poste[]>; demarrer: (port?: number) => Promise<Reseau>; arreter: () => Promise<Reseau> };
     };
   }

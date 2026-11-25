@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('gc', {
   appel: (methode, args) => ipcRenderer.invoke('api', methode, args),
   sauvegarder: () => ipcRenderer.invoke('sauvegarder'),
-  imprimer: () => ipcRenderer.invoke('imprimer'),
+  imprimer: (type) => ipcRenderer.invoke('imprimer', type),
   pdf: (nom) => ipcRenderer.invoke('pdf', nom),
   demarrage: () => ipcRenderer.invoke('demarrage'),
   configurer: (o) => ipcRenderer.invoke('configurer', o),
@@ -12,6 +12,22 @@ contextBridge.exposeInMainWorld('gc', {
   installerMiseAJour: () => ipcRenderer.invoke('installer_mise_a_jour'),
   publierInstallateur: () => ipcRenderer.invoke('installateur_publier'),
   etatInstallateur: () => ipcRenderer.invoke('installateur_etat'),
+  materiel: {
+    lire: () => ipcRenderer.invoke('materiel_lire'),
+    ecrire: (m) => ipcRenderer.invoke('materiel_ecrire', m),
+    imprimantes: () => ipcRenderer.invoke('imprimantes_liste'),
+    tester: (type) => ipcRenderer.invoke('materiel_test', type),
+    ticket: (o) => ipcRenderer.invoke('ticket_imprimer', o),
+    tiroir: () => ipcRenderer.invoke('tiroir_ouvrir'),
+    afficheur: (o) => ipcRenderer.invoke('afficheur_ecrire', o),
+    peser: () => ipcRenderer.invoke('balance_lire'),
+  },
+  sauvegarde: {
+    etat: () => ipcRenderer.invoke('sauvegarde_etat'),
+    maintenant: () => ipcRenderer.invoke('sauvegarde_maintenant'),
+    dossier: (effacer) => ipcRenderer.invoke('sauvegarde_dossier', effacer),
+    restaurer: (fichier, extra) => ipcRenderer.invoke('sauvegarde_restaurer', { fichier, extra }),
+  },
   reseau: {
     etat: () => ipcRenderer.invoke('reseau_etat'),
     postes: () => ipcRenderer.invoke('reseau_postes'),

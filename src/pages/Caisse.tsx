@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { appel } from '../api';
+import { appel, type Materiel } from '../api';
+import { afficher, imprimerPage, imprimerTicket, lireMateriel, ouvrirTiroir } from '../materiel';
 import { useLangue, useT } from '../i18n';
 import { Erreur, Modal, fmt, msg, qfmt, useCharge, useModule } from '../ui';
 
@@ -79,6 +80,16 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const [aImprimer, setAImprimer] = useState<any>(null);
   const [supDemande, setSupDemande] = useState<{ ok: (s: Sup | null) => void } | null>(null);
   const champRecherche = useRef<HTMLInputElement>(null);
+  const [mat, setMat] = useState<Materiel | null>(null);
+  const [poids, setPoids] = useState<number | null>(null);
+  const poidsRef = useRef<number | null>(null);
+  useEffect(() => { void lireMateriel().then(setMat); }, []);
+  const peser = async () => {
+    const r = await window.gc!.materiel.peser();
+    if (r.erreur || typeof r.ok !== 'object') { setErreur(r.erreur || ''); return; }
+    if (!r.ok.stable) { setErreur(t('poids_instable')); return; }
+    setErreur(''); poidsRef.current = r.ok.poids_kg; setPoids(r.ok.poids_kg); refocus();
+  };
   const refocus = () => setTimeout(() => champRecherche.current?.focus(), 30);
 
   const [articles] = useCharge<Art[]>(() => appel('pos_rechercher', { terme: terme.trim(), famille_id: famille || undefined, tiers_id: client?.id }), [terme, famille, client?.id], []);
@@ -107,6 +118,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   }, [panier, client, remise]);
 
   const ajouter = useCallback((a: Art, qte = 1) => {
+    if (poidsRef.current) { qte = poidsRef.current; poidsRef.current = null; setPoids(null); }   // poids lu sur la balance
     if (a.suivi_serie) {
       const s = prompt(t('series'));
       if (!s) return;
@@ -147,7 +159,27 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
       if (v.tiers_id) { const c = (await appel<Tiers[]>('tiers_liste', { type: 'C' })).find((x) => x.id === v.tiers_id); if (c) setClient(c); }
     } catch (x) { setErreur(msg(x)); }
   };
-  const imprimer = async (doc: any) => { setAImprimer(doc); setTimeout(() => (window.gc ? window.gc.imprimer() : window.print()), 150); };
+  // Ticket : imprimante thermique directe si elle est réglée (Paramètres → Matériel), sinon impression système.
+  const imprimer = async (doc: any, tiroir = false) => {
+    setAImprimer(doc);
+    setTimeout(async () => {
+      try { if (await imprimerTicket(document.querySelector('.impression.ticket'), tiroir)) return; } catch (x) { setErreur(msg(x)); return; }
+      await imprimerPage('ticket');
+    }, 150);
+  };
+  // Après une vente : ticket automatique et/ou ouverture du tiroir-caisse (paiement en espèces).
+  const apresVente = (r: Recu, paiements: { mode: string }[]) => {
+    const especes = paiements.some((p) => p.mode === 'E');
+    if (mat?.ticket_auto) void imprimer({ ...r.document, rendu: r.rendu }, especes);
+    else if (especes && mat?.tiroir_auto) ouvrirTiroir();
+  };
+  // Afficheur client : dernier article et total en cours, puis rendu de monnaie.
+  useEffect(() => {
+    if (!mat?.afficheur.actif) return;
+    if (recu) afficher('MERCI', '', 'RENDU', fmt(recu.rendu));
+    else if (calc?.lignes.length) { const l = [...calc.lignes].reverse().find((x) => !x.offert) ?? calc.lignes[0]; afficher(l.designation, '', `${qfmt(l.qte)}x ${fmt(l.prix_ht * (1 + (calc.exonere ? 0 : l.tva_taux) / 100))}`, `T ${fmt(calc.net_a_payer)}`); }
+    else afficher(pub.societe_nom || 'JANA', '', 'BIENVENUE');
+  }, [calc, recu, mat, pub.societe_nom]);
 
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
@@ -235,6 +267,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
 
         <section className="caisse-catalogue">
           <div className="recherche-pos">
+            {mat?.balance.actif && <button className="gros" onClick={peser} title={t('peser')}>⚖{poids !== null ? ` ${qfmt(poids)} kg` : ''}</button>}
             <input ref={champRecherche} autoFocus value={terme} placeholder={t('scanner')} aria-label={t('rechercher')} onChange={(ev) => setTerme(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && rechercher()} />
             <button onClick={rechercher}>↵</button>
           </div>
@@ -285,9 +318,11 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
             onValider={async (paiements, bons) => {
               if (echange) {
                 const r = await avecSup((sup) => appel<any>('pos_echange', { ticket_id: echange.ticket.id, retours: echange.retours, lignes: panier, tiers_id: client?.id, paiements, superviseur: sup }));
-                setRecu(r.vente ? { ...r.vente, remboursement: r.rembourse } : { document: r.avoir, rendu: 0, credit: 0, points_gagnes: 0, points_solde: 0, bons_crees: [], remboursement: r.rembourse });
+                const rec: Recu = r.vente ? { ...r.vente, remboursement: r.rembourse } : { document: r.avoir, rendu: 0, credit: 0, points_gagnes: 0, points_solde: 0, bons_crees: [], remboursement: r.rembourse };
+                setRecu(rec); apresVente(rec, paiements);
               } else {
-                setRecu(await avecSup((sup) => appel<Recu>('pos_valider_ticket', { lignes: panier, tiers_id: client?.id, remise_pct: remise, paiements, bons, superviseur: sup })));
+                const rec = await avecSup((sup) => appel<Recu>('pos_valider_ticket', { lignes: panier, tiers_id: client?.id, remise_pct: remise, paiements, bons, superviseur: sup }));
+                setRecu(rec); apresVente(rec, paiements);
               }
               setDlg(null);
             }} />

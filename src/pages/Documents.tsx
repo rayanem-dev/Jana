@@ -121,7 +121,7 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   const agir = async (m: string, args: object, apres?: (r: any) => void) => {
     try { const r = await appel(m, args); setE(''); apres?.(r); } catch (x) { setE(msg(x)); }
   };
-  const imprimer = async () => { window.gc ? await window.gc.imprimer() : window.print(); };
+  const imprimer = async () => { window.gc ? await window.gc.imprimer('a4') : window.print(); };
 
   return (
     <Modal large titre={`${nomDoc(d.domaine, d.type, langue)} ${d.ref ?? ''}`} onClose={onClose}>

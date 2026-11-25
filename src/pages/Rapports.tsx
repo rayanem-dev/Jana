@@ -91,7 +91,7 @@ function Etiquettes() {
       const donnees = await appel<Etiq[]>('etiquettes_donnees', { article_ids: ids });
       const liste = donnees.flatMap((d) => Array.from({ length: nb[d.id] }, () => d));
       setAImprimer(liste); setE('');
-      setTimeout(() => (window.gc ? window.gc.imprimer() : window.print()), 200);
+      setTimeout(() => (window.gc ? window.gc.imprimer('etiquettes') : window.print()), 200);
     } catch (x) { setE(msg(x)); }
   };
   const filtre = articles.filter((a) => !rech || `${a.code} ${a.designation_fr}`.toLowerCase().includes(rech.toLowerCase())).slice(0, 200);

@@ -98,4 +98,19 @@ export const D2: Record<string, E> = {
   as_maj_titre: t('Mise à jour requise', 'تحديث مطلوب'), as_maj_texte: t('Ce poste est en version {l}, le serveur en version {s}. Mettez ce poste à jour pour continuer.', 'هذا الجهاز بالنسخة {l} والخادم بالنسخة {s}. حدّث هذا الجهاز للمتابعة.'),
   as_maj_bouton: t('Télécharger et installer la mise à jour', 'تنزيل التحديث وتثبيته'), as_maj_encours: t('Téléchargement en cours…', 'جارٍ التنزيل…'),
   as_empreinte: t('Empreinte', 'البصمة'),
+  // Sauvegarde
+  sv_info: t('Jana sauvegarde la base automatiquement une fois par jour (30 copies conservées). Ajoutez un second dossier sur un autre disque ou une clé USB pour être protégé en cas de panne.', 'يحفظ جنى قاعدة البيانات تلقائيًا مرة في اليوم (30 نسخة). أضف مجلدًا ثانيًا على قرص آخر أو مفتاح USB للحماية من الأعطال.'),
+  sv_dossier: t('Dossier des copies', 'مجلد النسخ'), sv_extra: t('Second dossier', 'المجلد الثاني'), sv_aucun: t('aucun', 'لا يوجد'),
+  sv_maintenant: t('Sauvegarder maintenant', 'حفظ الآن'), sv_choisir: t('Choisir un second dossier…', 'اختيار مجلد ثانٍ…'), sv_retirer: t('Retirer le second dossier', 'إزالة المجلد الثاني'),
+  sv_copies: t('Copies du dossier principal', 'نسخ المجلد الرئيسي'), sv_copies_extra: t('Copies du second dossier', 'نسخ المجلد الثاني'), sv_taille: t('Taille', 'الحجم'),
+  sv_restaurer: t('Restaurer', 'استرجاع'), sv_restaurer_q: t('Restaurer {f} ? Les données actuelles seront remplacées (une copie de sécurité est faite avant) et Jana redémarrera.', 'استرجاع {f}؟ ستُستبدل البيانات الحالية (تؤخذ نسخة أمان قبل ذلك) وسيُعاد تشغيل جنى.'),
+  onglet_sauvegarde: t('Sauvegarde', 'النسخ الاحتياطي'),
+  // Matériel
+  onglet_materiel: t('Matériel', 'التجهيزات'), mt_imprimantes: t('Imprimantes', 'الطابعات'), mt_ticket: t('Imprimante de tickets (thermique 80 mm)', 'طابعة التذاكر (حرارية 80 مم)'), mt_a4: t('Imprimante des documents A4', 'طابعة المستندات A4'), mt_etiq: t('Imprimante d\'étiquettes', 'طابعة الملصقات'),
+  mt_defaut: t('— imprimante par défaut / boîte de dialogue —', '— الطابعة الافتراضية / نافذة الطباعة —'), mt_largeur: t('Largeur du ticket', 'عرض التذكرة'), mt_l80: t('80 mm', '80 مم'), mt_l58: t('58 mm', '58 مم'),
+  mt_tiroir_auto: t('Ouvrir le tiroir-caisse à chaque paiement en espèces', 'فتح درج النقود عند كل دفع نقدًا'), mt_ticket_auto: t('Imprimer le ticket automatiquement après chaque vente', 'طباعة التذكرة تلقائيًا بعد كل بيع'),
+  mt_test: t('Tester', 'اختبار'), mt_test_tiroir: t('Ouvrir le tiroir', 'فتح الدرج'), mt_ok: t('Envoyé : vérifiez l\'appareil', 'تم الإرسال: تحقق من الجهاز'), mt_actualiser: t('Actualiser la liste', 'تحديث القائمة'),
+  mt_afficheur: t('Afficheur client', 'شاشة الزبون'), mt_balance: t('Balance', 'الميزان'), mt_actif: t('Activé', 'مفعّل'), mt_port: t('Port série (ex. COM2)', 'المنفذ التسلسلي (مثال COM2)'), mt_baud: t('Vitesse (bauds)', 'السرعة (باود)'), mt_protocole: t('Protocole', 'البروتوكول'), mt_requete: t('Commande de demande de poids (facultatif)', 'أمر طلب الوزن (اختياري)'),
+  mt_lire_poids: t('Lire le poids', 'قراءة الوزن'), mt_poids: t('Poids lu', 'الوزن المقروء'), mt_stable: t('stable', 'مستقر'), mt_instable: t('instable', 'غير مستقر'), mt_note: t('Ces réglages concernent uniquement ce PC.', 'هذه الإعدادات خاصة بهذا الجهاز فقط.'),
+  peser: t('Peser', 'وزن'), poids_instable: t('Poids instable : attendez que la balance se stabilise', 'الوزن غير مستقر: انتظر استقرار الميزان'),
 };

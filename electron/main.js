@@ -8,8 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { ouvrirBase } from '../core/db.js';
 import { creerApi } from '../core/api.js';
 import { repondreDecouverte, chercherServeurs } from '../server/decouverte.js';
+import { sauvegarder as faireSauvegarde, listerSauvegardes, sauvegardeDuJourManquante } from '../core/sauvegarde.js';
 import { genererCertificat } from '../server/certificat.js';
 import { requeteEpinglee } from '../server/epingle.js';
+import { imprimerBrut, ecrirePort, lirePort, rendreHtml } from './materiel.js';
+import { trameDepuisBGRA, ticketEscpos, impulsionTiroir } from '../core/escpos.js';
+import { commandeAfficheur, ligneAfficheur } from '../core/afficheur.js';
+import { analyserPoids } from '../core/balance.js';
 
 const dossier = path.dirname(fileURLToPath(import.meta.url));
 let db; let api; let utilisateur = null; let fenetre; let reseau = null; let decouverte = null;
@@ -185,6 +190,50 @@ ipcMain.handle('installateur_publier', async () => {
 });
 ipcMain.handle('installateur_etat', () => { const i = installateurPublie(); return i ? { version: i.version, taille: i.taille } : null; });
 
+// ----- Sauvegarde automatique quotidienne (30 copies) + copie dans un second dossier (autre disque, clé USB) -----
+const dossierSauv = () => path.join(app.getPath('userData'), 'sauvegardes');
+const dossierExtra = () => config?.sauvegarde?.dossier || '';
+let erreurSauvegarde = '';
+function sauvegardeAuto(force = false) {
+  if (!estPrincipal() || !db) return;
+  erreurSauvegarde = '';
+  for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
+    try { if (force || sauvegardeDuJourManquante(d)) faireSauvegarde(db, d, { garder: 30 }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
+  }
+}
+const etatSauvegarde = () => ({ dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [], erreur: erreurSauvegarde });
+ipcMain.handle('sauvegarde_etat', () => (estAdmin() ? etatSauvegarde() : { erreur: 'Accès refusé' }));
+ipcMain.handle('sauvegarde_maintenant', () => {
+  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  erreurSauvegarde = '';
+  for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
+    try { faireSauvegarde(db, d, { garder: 30, manuelle: true }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
+  }
+  return etatSauvegarde();
+});
+ipcMain.handle('sauvegarde_dossier', async (_e, effacer) => {
+  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  if (effacer) { delete config.sauvegarde; ecrireConfig(); return etatSauvegarde(); }
+  const r = await dialog.showOpenDialog(fenetre, { properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return etatSauvegarde();
+  config.sauvegarde = { dossier: r.filePaths[0] }; ecrireConfig();
+  sauvegardeAuto(true);
+  return etatSauvegarde();
+});
+ipcMain.handle('sauvegarde_restaurer', async (_e, { fichier, extra }) => {
+  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  const d = extra ? dossierExtra() : dossierSauv();
+  const src = path.join(d, path.basename(String(fichier || '')));
+  if (!d || !listerSauvegardes(d).some((x) => x.fichier === path.basename(src))) return { erreur: 'Sauvegarde introuvable' };
+  faireSauvegarde(db, dossierSauv(), { garder: 30, manuelle: true });      // filet de sécurité avant de remplacer
+  await arreterReseau();
+  db.close();
+  for (const suf of ['', '-wal', '-shm']) fs.rmSync(fichierBase() + suf, { force: true });
+  fs.copyFileSync(src, fichierBase());
+  app.relaunch(); app.exit(0);
+  return { ok: true };
+});
+
 ipcMain.handle('sauvegarder', async () => {
   if (!estAdmin()) return { erreur: 'Accès refusé' };
   const stamp = new Date().toISOString().slice(0, 10);
@@ -215,7 +264,71 @@ ipcMain.handle('reseau_arreter', async () => {
   return etatReseau();
 });
 
-ipcMain.handle('imprimer', () => { fenetre?.webContents.print({ silent: false, printBackground: true }); return true; });
+// ----- Matériel de ce PC (imprimantes par type de document, tiroir, afficheur client, balance) -----
+const MAT = { imprimante_ticket: '', imprimante_a4: '', imprimante_etiquettes: '', largeur_ticket: 512, tiroir_auto: true, ticket_auto: false,
+  afficheur: { actif: false, port: 'COM2', baud: 9600, protocole: 'cd5220', largeur: 20 }, balance: { actif: false, port: 'COM3', baud: 9600, requete: '' } };
+const materiel = () => ({ ...MAT, ...(config?.materiel || {}), afficheur: { ...MAT.afficheur, ...(config?.materiel?.afficheur || {}) }, balance: { ...MAT.balance, ...(config?.materiel?.balance || {}) } });
+const CSS_TEST = '.impression{font-family:"Segoe UI",Arial,sans-serif}.impression h1{text-align:center;margin:4px 0}.impression .lg{display:flex;justify-content:space-between}';
+const HTML_TEST = () => `<div class="impression ticket"><h1>Jana · جنى</h1><div class="lg"><span>Test d'impression</span><span>اختبار الطباعة</span></div><div class="lg"><span>${new Date().toLocaleString('fr-FR')}</span><span>${os.hostname()}</span></div><hr><div class="lg"><span>Café crème</span><span>120,00</span></div><div class="lg"><strong>TOTAL</strong><strong>120,00 DA</strong></div><p style="text-align:center">0123456789 ÉÈÀÇ ✓</p></div>`;
+
+async function imprimerTicketHtml({ html, css }, { tiroir = false } = {}) {
+  const m = materiel();
+  if (!m.imprimante_ticket) return { ok: false, raison: 'non_configure' };
+  const rendu = await rendreHtml(BrowserWindow, { html, css, largeur: Number(m.largeur_ticket) || 512 });
+  await imprimerBrut(m.imprimante_ticket, ticketEscpos({ trame: trameDepuisBGRA(rendu.largeur, rendu.hauteur, rendu.bgra), tiroir }));
+  return { ok: true };
+}
+const exiger = (f) => async (...a) => { try { return await f(...a); } catch (e) { return { erreur: e.message }; } };
+ipcMain.handle('materiel_lire', () => materiel());
+ipcMain.handle('materiel_ecrire', (_e, m) => {
+  if (utilisateur?.role !== 'admin' || !config) return { erreur: 'Accès refusé' };
+  config.materiel = { ...materiel(), ...m }; ecrireConfig(); return materiel();
+});
+ipcMain.handle('imprimantes_liste', async () => (await fenetre.webContents.getPrintersAsync()).map((p) => ({ nom: p.name, affiche: p.displayName || p.name, defaut: !!p.isDefault })));
+ipcMain.handle('ticket_imprimer', exiger(async (_e, { html, css, tiroir }) => imprimerTicketHtml({ html, css }, { tiroir: !!tiroir && materiel().tiroir_auto })));
+ipcMain.handle('tiroir_ouvrir', exiger(async () => {
+  const m = materiel();
+  if (!m.imprimante_ticket) return { erreur: 'Aucune imprimante ticket configurée (Paramètres → Matériel)' };
+  await imprimerBrut(m.imprimante_ticket, impulsionTiroir()); return { ok: true };
+}));
+let dernierAffichage = '';
+ipcMain.handle('afficheur_ecrire', exiger(async (_e, { g1 = '', d1 = '', g2 = '', d2 = '' }) => {
+  const a = materiel().afficheur;
+  if (!a.actif) return { ok: false };
+  const L = Number(a.largeur) || 20;
+  const ligne1 = ligneAfficheur(g1, d1, L); const ligne2 = ligneAfficheur(g2, d2, L);
+  const cle = `${ligne1}|${ligne2}`; if (cle === dernierAffichage) return { ok: true };
+  dernierAffichage = cle;
+  await ecrirePort(a.port, a.baud, commandeAfficheur({ ligne1, ligne2 }, a.protocole, L)); return { ok: true };
+}));
+ipcMain.handle('balance_lire', exiger(async () => {
+  const b = materiel().balance;
+  if (!b.actif) return { erreur: 'Balance non activée (Paramètres → Matériel)' };
+  const r = analyserPoids(await lirePort(b.port, b.baud, 1200, b.requete || null));
+  return r ? { ok: r } : { erreur: 'Aucun poids reçu : vérifiez le port et le câble' };
+}));
+ipcMain.handle('materiel_test', exiger(async (_e, type) => {
+  const m = materiel();
+  if (type === 'ticket') return imprimerTicketHtml({ html: HTML_TEST(), css: CSS_TEST }, { tiroir: false });
+  if (type === 'tiroir') return { ...(await (async () => { if (!m.imprimante_ticket) throw new Error('Aucune imprimante ticket configurée'); await imprimerBrut(m.imprimante_ticket, impulsionTiroir()); return { ok: true }; })()) };
+  if (type === 'afficheur') { dernierAffichage = ''; await ecrirePort(m.afficheur.port, m.afficheur.baud, commandeAfficheur({ ligne1: 'JANA - TEST', ligne2: 'AFFICHEUR CLIENT OK' }, m.afficheur.protocole, Number(m.afficheur.largeur) || 20)); return { ok: true }; }
+  if (type === 'a4' || type === 'etiquettes') {
+    const nom = type === 'a4' ? m.imprimante_a4 : m.imprimante_etiquettes;
+    const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+    try {
+      await w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<meta charset="utf-8"><body style="font-family:Segoe UI,Arial;margin:30px"><h1>Jana · جنى</h1><p>Test d'impression ${type === 'a4' ? 'A4' : 'étiquettes'} — ${new Date().toLocaleString('fr-FR')} — ${os.hostname()}</p><p dir="rtl">اختبار الطباعة</p><div style="border:2px solid #000;width:90mm;height:30mm;padding:4mm">Cadre 90 × 30 mm</div></body>`)}`);
+      return await new Promise((ok) => w.webContents.print({ silent: !!nom, deviceName: nom || undefined, printBackground: true }, (reussi, raison) => ok(reussi ? { ok: true } : { erreur: raison || 'Impression annulée' })));
+    } finally { w.destroy(); }
+  }
+  return { erreur: 'Test inconnu' };
+}));
+
+// Impression d'une page de l'interface sur l'imprimante du type voulu (a4, etiquettes, ticket) ; boîte de dialogue si aucune n'est réglée.
+ipcMain.handle('imprimer', (_e, type = 'a4') => new Promise((ok) => {
+  const m = materiel();
+  const nom = type === 'etiquettes' ? m.imprimante_etiquettes : type === 'ticket' ? m.imprimante_ticket : m.imprimante_a4;
+  fenetre?.webContents.print({ silent: !!nom, deviceName: nom || undefined, printBackground: true }, (reussi) => ok(!!reussi));
+}));
 
 ipcMain.handle('pdf', async (_e, nom) => {
   const r = await dialog.showSaveDialog(fenetre, { defaultPath: `${String(nom || 'document').replace(/[\\/:*?"<>|]/g, '-')}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
@@ -240,7 +353,7 @@ app.whenReady().then(async () => {
   try { config = JSON.parse(fs.readFileSync(fichierConfig(), 'utf8')); } catch { config = null; }
   // Installation d'une ancienne version : la base existe déjà, ce PC est le principal.
   if (!config && fs.existsSync(fichierBase())) { config = { role: 'principal', port: 5174, partage: false }; ecrireConfig(); }
-  if (config?.role === 'principal') await lancerPrincipal();
+  if (config?.role === 'principal') { await lancerPrincipal(); sauvegardeAuto(); setInterval(() => sauvegardeAuto(), 3600e3).unref(); }
   creerFenetre();
 });
 app.on('window-all-closed', () => { arreterReseau(); app.quit(); });
