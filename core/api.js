@@ -5,6 +5,7 @@ import { creerCaisse } from './caisse.js';
 import { creerGestion } from './gestion.js';
 import { creerControle } from './controle.js';
 import { creerAvance } from './avance.js';
+import { creerPostes } from './postes.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -142,7 +143,10 @@ export function creerApi(db) {
     return un(`SELECT * FROM ${table} WHERE id = ?`, r.lastInsertRowid);
   }
 
+  // Les méthodes dont le nom commence par « _ » sont internes (serveur, application de bureau) : jamais appelables à distance.
   const api = {
+    _lic: { places: 999, bloquee: false, message: '' },   // renseigné par l'application selon la licence signée
+    _param: (cle) => params()[cle],
     // ---------- Session ----------
     login({ login, mdp }) {
       const u = un('SELECT * FROM users WHERE login = ? AND actif = 1', String(login || ''));
@@ -551,6 +555,7 @@ export function creerApi(db) {
   Object.assign(api, creerGestion(db, api, { autoriser, params, q, un, run, num, erreur, ext, enregistrer, EFFET_STOCK, chargerDoc }));
   Object.assign(api, creerControle(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc, hashMdp: null }));
   Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc, ext }));
+  Object.assign(api, creerPostes(db, api, { autoriser, params, q, un, run, erreur, ext }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
   return api;
 }

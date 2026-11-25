@@ -5,13 +5,9 @@ import { Erreur, msg } from './ui';
 
 type User = { id: number; login: string; nom?: string; role: string };
 
+/** Logo officiel utilisé tel quel (emblème, nom arabe et latin), sur le fond bleu nuit de l'image. */
 export function Marque({ grand }: { grand?: boolean }) {
-  return (
-    <div className={`marque${grand ? ' grand' : ''}`}>
-      <img src="./logo-jana.png" alt="" width={grand ? 96 : 34} height={grand ? 96 : 34} />
-      <div><strong>Jana</strong><span lang="ar">جنى</span></div>
-    </div>
-  );
+  return <img className={`logo-jana${grand ? ' grand' : ''}`} src="./logo-jana-complet.png" alt="Jana جنى" />;
 }
 
 const normaliser = (a: string) => {

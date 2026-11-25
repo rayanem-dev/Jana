@@ -389,4 +389,27 @@ export const MIGRATIONS = [
     ('compte_vente_ht', '70001'), ('compte_vente_tva', '4454'), ('compte_vente_timbre', '4458'), ('compte_vente_ttc', '411'),
     ('compte_caisse', '530'), ('compte_banque', '512');
   `,
+  // 6 : postes (places), journal des postes, réglages réseau, licence, sauvegardes
+  `
+  CREATE TABLE postes (
+    id TEXT PRIMARY KEY,                       -- identifiant stable du poste (généré à l'installation)
+    nom TEXT NOT NULL,                         -- nom de l'ordinateur
+    ip TEXT,
+    statut TEXT NOT NULL DEFAULT 'actif',      -- actif | remplace | attente
+    reserve INTEGER NOT NULL DEFAULT 0,        -- place réservée : jamais remplacée
+    principal INTEGER NOT NULL DEFAULT 0,
+    premiere TEXT NOT NULL,
+    derniere TEXT NOT NULL,
+    remplace_par TEXT
+  );
+  CREATE TABLE postes_journal (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    type TEXT NOT NULL,                        -- arrivee | retour | remplacement | liberation | refus | reservation | approbation
+    poste TEXT,
+    detail TEXT
+  );
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
+    ('postes_delai_h', '2'), ('postes_auto', '1'), ('acces_navigateur', '1');
+  `,
 ];

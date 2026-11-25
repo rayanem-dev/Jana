@@ -1,6 +1,7 @@
 // Serveur HTTP de GestionCommerciale : même API que l'application de bureau, avec sessions.
 // Sert à plusieurs caisses sur un même réseau local (un PC garde la base), aux tests dans un navigateur et à une version en ligne.
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -8,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
 const SECURITE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' };
 
-export function demarrerServeur({ api, identite = null, port = 5174, host = '127.0.0.1', racine, dureeSession = 12 * 3600e3, essaisMax = 8, fenetreEssais = 5 * 60e3 }) {
+export function demarrerServeur({ api, identite = null, tls = null, version = null, installateur = null, port = 5174, host = '127.0.0.1', racine, dureeSession = 12 * 3600e3, essaisMax = 8, fenetreEssais = 5 * 60e3 }) {
   const sessions = new Map();   // jeton -> { user, poste, ip, debut, derniere }
   const echecs = new Map();     // ip -> [horodatages]
   const dist = racine ? path.resolve(racine) : null;
@@ -22,7 +23,7 @@ export function demarrerServeur({ api, identite = null, port = 5174, host = '127
   const nettoyer = () => { const t = Date.now(); for (const [k, s] of sessions) if (t - s.derniere > dureeSession) sessions.delete(k); };
   const bloque = (ip) => { const t = Date.now(); const l = (echecs.get(ip) || []).filter((x) => t - x < fenetreEssais); echecs.set(ip, l); return l.length >= essaisMax; };
 
-  const serveur = http.createServer(async (req, res) => {
+  const gestionnaire = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const ip = req.socket.remoteAddress || '';
     const envoyer = (code, o, extra = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...SECURITE, ...extra }); res.end(JSON.stringify(o)); };
@@ -30,20 +31,31 @@ export function demarrerServeur({ api, identite = null, port = 5174, host = '127
       const methode = url.pathname.slice(5);
       try {
         nettoyer();
+        if (methode.startsWith('_')) return envoyer(404, { erreur: 'Méthode inconnue' });
+        const vPoste = req.headers['x-version'];
+        if (version && vPoste && vPoste !== version) return envoyer(426, { code: 'VERSION', version, erreur: `Version différente : le serveur est en ${version}, ce poste en ${vPoste}. Mettez ce poste à jour.` });
         const jeton = (req.headers.authorization || '').replace('Bearer ', '');
         const args = await lireCorps(req);
         if (methode === 'login') {
           if (bloque(ip)) return envoyer(429, { erreur: 'Trop d\'essais : réessayez dans quelques minutes' });
           let u;
           try { u = api.login(args); } catch (e) { echecs.get(ip).push(Date.now()); throw e; }
+          const ipPropre = ip.replace(/^::ffff:/, '');
+          const posteId = String(req.headers['x-poste-id'] || `nav-${ipPropre}`).slice(0, 64);
+          const posteNom = String(req.headers['x-poste'] || args.poste || `Navigateur ${ipPropre}`).slice(0, 60);
+          api._poste_connexion({ id: posteId, nom: posteNom, ip: ipPropre });   // refus clair si plus de place
           const t = randomBytes(24).toString('hex');
-          sessions.set(t, { user: u, poste: String(req.headers['x-poste'] || args.poste || '').slice(0, 40), ip, debut: Date.now(), derniere: Date.now() });
+          sessions.set(t, { posteId, user: u, poste: String(req.headers['x-poste'] || args.poste || '').slice(0, 40), ip, debut: Date.now(), derniere: Date.now() });
           return envoyer(200, { ok: u, token: t });
         }
         if (methode === 'logout') { sessions.delete(jeton); return envoyer(200, { ok: true }); }
         const s = sessions.get(jeton);
-        if (methode === 'session') { if (s) s.derniere = Date.now(); return envoyer(200, { ok: s ? s.user : null }); }
+        if (methode === 'session') {
+          if (s) { try { api._poste_verifier(s.posteId); s.derniere = Date.now(); } catch (e) { sessions.delete(jeton); return envoyer(200, { ok: null, erreur: e.message }); } }
+          return envoyer(200, { ok: s ? s.user : null });
+        }
         if (!s) return envoyer(401, { erreur: 'Non connecté' });
+        try { api._poste_verifier(s.posteId); } catch (e) { sessions.delete(jeton); return envoyer(401, { erreur: e.message, code: 'POSTE' }); }
         s.derniere = Date.now();
         if (methode === 'postes_connectes') {
           if (s.user.role !== 'admin') return envoyer(400, { erreur: 'Accès refusé' });
@@ -59,14 +71,23 @@ export function demarrerServeur({ api, identite = null, port = 5174, host = '127
       } catch (e) { return envoyer(400, { erreur: e.message }); }
     }
     // Carte d'identité publique (nom du magasin, version) : sert aux postes pour reconnaître le serveur.
-    if (req.method === 'GET' && url.pathname === '/api/identite') return envoyer(200, { app: 'jana', ...(identite ? identite() : {}) });
+    if (req.method === 'GET' && url.pathname === '/api/identite') return envoyer(200, { app: 'jana', version, ...(identite ? identite() : {}) });
+    // Installateur de la nouvelle version, téléchargé par les postes depuis le serveur (empreinte vérifiée par le poste).
+    if (req.method === 'GET' && url.pathname === '/api/installateur') {
+      const inst = installateur ? installateur() : null;
+      if (!inst || !fs.existsSync(inst.chemin)) { res.writeHead(404, SECURITE); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(inst.chemin).size, ...SECURITE });
+      return fs.createReadStream(inst.chemin).pipe(res);
+    }
+    if (String(api._param('acces_navigateur')) === '0') { res.writeHead(404, SECURITE); return res.end(); }
     if (!dist) { res.writeHead(404, SECURITE); return res.end(); }
     let f = path.normalize(path.join(dist, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)));
     if (!f.startsWith(dist) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(dist, 'index.html');
     if (!fs.existsSync(f)) { res.writeHead(404, SECURITE); return res.end('Interface non construite.'); }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', ...SECURITE });
     fs.createReadStream(f).pipe(res);
-  });
+  };
+  const serveur = tls ? https.createServer({ key: tls.cle, cert: tls.cert }, gestionnaire) : http.createServer(gestionnaire);
 
   return new Promise((ok, ko) => {
     serveur.once('error', ko);
