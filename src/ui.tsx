@@ -77,5 +77,5 @@ export function Onglets({ liste, actif, onChange }: { liste: { cle: string; titr
 }
 
 export const Case = ({ valeur, onChange, label }: { valeur: unknown; onChange: (v: number) => void; label: string }) => (
-  <Champ label={label}><input type="checkbox" checked={!!valeur} onChange={(e) => onChange(e.target.checked ? 1 : 0)} /></Champ>
+  <label className="case"><input type="checkbox" checked={!!valeur} onChange={(e) => onChange(e.target.checked ? 1 : 0)} /><span>{label}</span></label>
 );

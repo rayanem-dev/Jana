@@ -37,10 +37,14 @@ export function amorcerDemo(api, db) {
   const arts = ARTICLES.map((a, i) => api.articles_enregistrer({ code: a[0], code_barre: `61300${String(i + 1).padStart(7, '0')}`, designation_fr: a[1], designation_ar: a[2], famille_id: fam[a[3]], tva_id: tva[a[4]], prix_achat: a[5], prix_vente: a[6], seuil_alerte: 10 }, admin));
   const clients = CLIENTS.map((c, i) => api.tiers_enregistrer({ code: `C${i + 1}`, type: 'C', nom_fr: c[0], nom_ar: c[1], solde_max: 200000 }, admin));
   const fourns = FOURNISSEURS.map((c, i) => api.tiers_enregistrer({ code: `F${i + 1}`, type: 'F', nom_fr: c[0], nom_ar: c[1] }, admin));
-  // Approvisionnement : un bon de réception par fournisseur, il y a 30 jours.
+  db.prepare('UPDATE comptes SET solde_initial = 150000 WHERE id = 1').run();   // fonds de départ de la caisse
+  // Approvisionnement : un bon de réception par fournisseur, il y a 20 jours.
   fourns.forEach((f, k) => {
-    const lignes = arts.filter((_, i) => i % 3 === k).map((a) => ({ article_id: a.id, qte: 150, prix_ht: a.prix_achat }));
-    api.documents_valider({ id: api.documents_enregistrer({ type: 'BR', date: jourMoins(30), tiers_id: f.id, lignes }, admin).id }, admin);
+    const lignes = arts.filter((_, i) => i % 3 === k).map((a) => ({ article_id: a.id, qte: 20, prix_ht: a.prix_achat }));
+    const br = api.documents_valider({ id: api.documents_enregistrer({ type: 'BR', date: jourMoins(20), tiers_id: f.id, lignes }, admin).id }, admin);
+    // Les fournisseurs sont payés aux deux tiers : il reste une dette réaliste.
+    const paye = Math.round(br.net_a_payer * 0.66);
+    api.reglements_enregistrer({ tiers_id: f.id, compte_id: 1, sens: 'S', montant: paye, date: jourMoins(10), documents: [{ document_id: br.id, montant: paye }] }, admin);
   });
   // Ventes des 4 dernières semaines : factures à des clients, une partie encaissée.
   const factures = [];

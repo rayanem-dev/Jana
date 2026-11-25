@@ -23,3 +23,7 @@ Langue : français (réponses et messages de commit).
 - Schéma d'origine : `docs/analyse/schema-original-firebird.sql` (extrait avec `isql -x` de Firebird 2.5 sur une copie de `GCVIDE.FDB`, déclencheurs de connexion désactivés pour la lecture).
 - Ne jamais modifier les `.rar` ni le `.sapz` : ce sont les sources de référence du propriétaire.
 - Toute règle métier nouvelle va dans `core/api.js` avec un test dans `test/core.test.js`, jamais seulement dans l'interface.
+
+
+## État v0.4.0 (novembre 2026) : phases A à F codées
+Voir `docs/FEUILLE-DE-ROUTE.md` (décisions, ce qui existe, **à valider sur banc**) et `docs/CONTRAT-LICENCE.md`. Règles : ne rien compiler sans accord du propriétaire (commits `[skip ci]`), les workflows « Installateur Windows » (branche) et « Installateur d'essai » (manuel) fabriquent les installateurs. Tests : `npm test` (≈ 85), plus les parcours Electron réels (deux instances, `--user-data-dir`, `--remote-debugging-port`, Playwright `connectOverCDP`).

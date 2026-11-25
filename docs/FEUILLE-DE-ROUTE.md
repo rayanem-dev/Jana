@@ -1,6 +1,6 @@
 # Feuille de route : poste client, licence, matériel (arrêtée avec le propriétaire, novembre 2026)
 
-Statut : **phase A codée** (rôles, assistant, recherche du serveur) ; phases B à F à faire. Le noyau (lots 1 à 3, v0.3) est fait ; ce document décrit la suite.
+Statut : **phases A à F codées et testées sous Linux** (reste : validation sur Windows et sur le matériel réel, voir « À valider sur banc » en bas). Le noyau (lots 1 à 3, v0.3) est fait ; ce document décrit la suite.
 
 ## Décisions arrêtées
 
@@ -34,12 +34,12 @@ Statut : **phase A codée** (rôles, assistant, recherche du serveur) ; phases B
 
 | Phase | Contenu | Dépend de |
 |---|---|---|
-| **A. Rôles** (✔ codée, testée sous Linux) | Assistant de premier démarrage, rôle principal / poste, suppression de `admin`/`admin`, recherche du serveur, messages si injoignable | — |
-| **B. Postes** | Places, remplacement des absents, réservation, journal, chiffrement avec certificat épinglé, contrôle de version, mise à jour depuis le serveur | A |
-| **C. Matériel** | Imprimantes par type de document, impression directe du ticket, tiroir, boutons de test ; puis afficheur et balance | modèles réels |
-| **D. Fiabilité** | Sauvegarde automatique quotidienne (30 copies conservées) | — |
-| **E. Licence et essai** | Licence signée, vérification quotidienne, tolérance, fusibles et contrôles anti-contournement, installateur d'essai | service de licences (propriétaire) |
-| **F. Plus tard** | Continuer à vendre si le serveur tombe, puis resynchroniser ; chiffrement de la base ; signature de l'installateur | — |
+| **A. Rôles** (✔) | Assistant de premier démarrage, rôle principal / poste, suppression de `admin`/`admin`, recherche du serveur, messages si injoignable | — |
+| **B. Postes** (✔) | Places, remplacement des absents, réservation, journal, chiffrement avec certificat épinglé, contrôle de version, mise à jour depuis le serveur | A |
+| **C. Matériel** (✔ code ; à valider sur matériel) | Imprimantes par type de document, impression directe du ticket, tiroir, boutons de test ; puis afficheur et balance | modèles réels |
+| **D. Fiabilité** (✔) | Sauvegarde automatique quotidienne (30 copies conservées) | — |
+| **E. Licence et essai** (✔ code ; service de licences à écrire) | Licence signée, vérification quotidienne, tolérance, fusibles et contrôles anti-contournement, installateur d'essai | service de licences (propriétaire) |
+| **F. Hors ligne** (✔ vente hors ligne ; reste : chiffrement de la base, signature) | Continuer à vendre si le serveur tombe, puis resynchroniser ; chiffrement de la base ; signature de l'installateur | — |
 
 ## Reste à trancher
 - Paliers et prix des packs (affaire commerciale du propriétaire).
@@ -54,3 +54,18 @@ Statut : **phase A codée** (rôles, assistant, recherche du serveur) ; phases B
 - `src/Assistant.tsx` : choix du rôle, création du magasin (partage réseau coché par défaut), recherche du serveur ; l'écran de connexion d'un poste affiche le serveur et « Changer de serveur ».
 - Vérifié dans deux vrais Electron (Linux) : assistant, création, poste trouvé seul, base partagée, redémarrage, serveur coupé → message clair.
 - Reste pour B : chiffrement HTTPS, places, remplacement, journal, contrôle de version.
+
+## Phases B à F : ce qui existe (novembre 2026)
+- **B** : `core/postes.js` (places, remplacement après le délai, même nom = même place, réservation, libération, approbation, journal), `server/certificat.js` (certificat auto-signé ECDSA fabriqué sans dépendance), `server/epingle.js` (HTTPS à empreinte épinglée, vérifiée avant tout envoi), version contrôlée (`X-Version`, refus 426), mise à jour : l'administrateur met l'installateur à disposition (Paramètres → Réseau), chaque poste le télécharge depuis le serveur (SHA-256 vérifié). Navigateur désactivable.
+- **C** : `core/escpos.js` (ticket imprimé **en image** : français, arabe et logo identiques à l'écran ; coupe ; tiroir), `core/afficheur.js` (CD5220 / texte), `core/balance.js` (trames courantes), `electron/materiel.js` (impression brute Windows par PowerShell/winspool, ports COM). Réglages **par PC** (Paramètres → Matériel) avec boutons de test. Caisse : ticket auto, tiroir sur paiement espèces, afficheur, bouton ⚖.
+- **D** : `core/sauvegarde.js` : copie quotidienne (`VACUUM INTO`), 30 conservées, second dossier (autre disque / clé USB), sauvegarde manuelle, restauration avec copie de sécurité.
+- **E** : `core/licence.js` (jeton Ed25519, états, tolérance, horloge), `electron/licence.js` (activation, vérification quotidienne, révocation), lecture seule si licence non valide, `core/integrite.js` + `scripts/integrite.mjs` (empreintes des fichiers vérifiées au démarrage), fusibles Electron (`electronFuses`), installateur d'essai (`npm run dist:essai`, workflow manuel « Installateur d'essai »), `docs/CONTRAT-LICENCE.md`. **La protection s'active quand `core/cle-publique.js` reçoit la clé publique** (`node outils/licence-cles.mjs`).
+- **F** : `core/horsligne.js` (instantané allégé du magasin, rejeu des ventes sans doublon, sceau interne), `electron/horsligne.js` (bascule automatique, connexion locale des comptes déjà connus, file des ventes, numéros hors ligne `TK…/9xxxx`, conflits signalés).
+
+## À valider sur banc (non testable sans Windows / matériel)
+- Impression brute vers l'imprimante thermique (script PowerShell `winspool`), tiroir relié à l'imprimante, largeur 80 / 58 mm.
+- Afficheur et balance sur ports COM (`mode COMx`, lecture), protocoles réels (CD5220 ? trame de la balance ?).
+- Pare-feu Windows : ports TCP 5174 (HTTPS) et UDP 41234 (découverte).
+- Installateur : fusibles, `server/*.js` embarqués, intégrité au démarrage (ne doit pas refuser un installateur sain).
+- Imprimante d'étiquettes (TSPL / ZPL) : pas de pilote brut, impression par le pilote Windows ; modèle à communiquer.
+- Réactivation / activation en ligne contre le vrai service de licences.

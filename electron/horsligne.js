@@ -95,7 +95,7 @@ export function creerHorsLigne({ dossier, transport, sonder, ouvrirBase, creerAp
     /** Point d'entrée de tous les appels de l'interface en mode poste. */
     async appeler(methode, args) {
       if (hors) {
-        if (methode === 'logout') { hors = false; utilisateur = null; connecte = null; return { ok: true }; }
+        if (methode === 'logout') { hors = false; retour = false; utilisateur = null; connecte = null; return { ok: true }; }
         if (methode === 'session') return { ok: utilisateur };
         if (methode === 'login') {
           const u = verifierLocal(args?.login, args?.mdp);

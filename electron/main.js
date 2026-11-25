@@ -49,7 +49,7 @@ const INTROUVABLE = 'Serveur introuvable : vérifiez que le PC principal est all
 // Version d'essai : installateur à part (electron/mode.json), base en mémoire remise à zéro toutes les 20 minutes.
 const lireMode = () => { try { return JSON.parse(fs.readFileSync(path.join(dossier, 'mode.json'), 'utf8')).mode; } catch { return 'normal'; } };
 const essai = lireMode() === 'essai';
-const DUREE_ESSAI = 20 * 60e3;
+const DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || 20 * 60e3;   // la variable n'agit qu'en développement
 let essaiFin = 0;
 let gestionnaireLicence = null;
 
@@ -188,6 +188,7 @@ ipcMain.handle('configurer', async (_e, { role, serveur, partage, empreinte }) =
     config = { role, port: 5174, partage: partage !== false };
     ecrireConfig();
     await lancerPrincipal();
+    demarrerTaches();
     return { ok: true };
   }
   if (role === 'poste') {
@@ -257,6 +258,13 @@ function sauvegardeAuto(force = false) {
   for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
     try { if (force || sauvegardeDuJourManquante(d)) faireSauvegarde(db, d, { garder: 30 }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
   }
+}
+// Tâches périodiques du PC principal : sauvegarde du jour, vérification de la licence (toutes les heures).
+let tachesDemarrees = false;
+function demarrerTaches() {
+  if (tachesDemarrees) return; tachesDemarrees = true;
+  sauvegardeAuto();
+  setInterval(() => { sauvegardeAuto(); void gestionnaireLicence?.tictac(); }, 3600e3).unref();
 }
 const etatSauvegarde = () => ({ dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [], erreur: erreurSauvegarde });
 ipcMain.handle('sauvegarde_etat', () => (estAdmin() && !essai ? etatSauvegarde() : { erreur: 'Accès refusé' }));
@@ -427,7 +435,7 @@ app.whenReady().then(async () => {
   try { config = JSON.parse(fs.readFileSync(fichierConfig(), 'utf8')); } catch { config = null; }
   // Installation d'une ancienne version : la base existe déjà, ce PC est le principal.
   if (!config && fs.existsSync(fichierBase())) { config = { role: 'principal', port: 5174, partage: false }; ecrireConfig(); }
-  if (config?.role === 'principal') { await lancerPrincipal(); sauvegardeAuto(); setInterval(() => { sauvegardeAuto(); void gestionnaireLicence?.tictac(); }, 3600e3).unref(); }
+  if (config?.role === 'principal') { await lancerPrincipal(); demarrerTaches(); }
   creerFenetre();
 });
 app.on('window-all-closed', () => { arreterReseau(); app.quit(); });

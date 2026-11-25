@@ -209,7 +209,7 @@ button.choix span { font-size: 12px; color: var(--doux); }
 button.lien { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; cursor: pointer; }
 
 /* Logo officiel (image fournie, fond bleu nuit) : fondu doux sur les bords pour se fondre dans le panneau */
-.logo-jana { display: block; width: 150px; height: auto; margin: 0 auto; -webkit-mask-image: radial-gradient(ellipse at center, #000 60%, transparent 98%); mask-image: radial-gradient(ellipse at center, #000 60%, transparent 98%); }
+.logo-jana { display: block; width: 150px; height: auto; margin: 0 auto;  }
 .logo-jana.grand { width: 230px; }
 .lateral .logo { padding: 6px 0 2px; }
 /* Écrans d'accueil : palette de l'image (bleu nuit, turquoise, or) */
@@ -231,3 +231,8 @@ button.lien { border: 0; background: none; color: var(--accent); padding: 0; tex
 body[data-essai] .impression::before { content: 'ESSAI'; display: block; text-align: center; font-weight: 800; letter-spacing: .3em; border: 2px solid #000; margin-bottom: 6px; }
 dl.detail { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 8px 0 0; }
 dl.detail dt { color: var(--doux); } dl.detail dd { margin: 0; }
+
+label.case { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+label.case span { font-size: 13px; color: var(--texte); }
+.ligne-materiel { display: flex; gap: 10px; align-items: flex-end; }
+.ligne-materiel .champ { flex: 1; }
