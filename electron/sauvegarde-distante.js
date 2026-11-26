@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 // Envoi des sauvegardes chiffrées vers un serveur FTP / FTPS, ou vers l'espace du client sur le serveur Jana (Internet).
 import fs from 'node:fs';
 import { Client } from 'basic-ftp';
@@ -28,7 +29,7 @@ export const purgerFtp = (cfg, garder) => ftp(cfg, async (c) => {
   return l.length - Math.min(l.length, Math.max(1, garder));
 });
 /** Vérifie la connexion, le dossier et le droit d'écriture (fichier d'essai créé puis supprimé). */
-export const testerFtp = (cfg) => ftp(cfg, async (c) => { const t = `essai-jana-${Date.now()}.txt`; await c.uploadFrom(Buffer.from('ok'), t).catch(async () => { const f = `${process.env.TMPDIR || '/tmp'}/${t}`; fs.writeFileSync(f, 'ok'); await c.uploadFrom(f, t); fs.rmSync(f, { force: true }); }); await c.remove(t); return true; });
+export const testerFtp = (cfg) => ftp(cfg, async (c) => { const t = `essai-jana-${Date.now()}.txt`; await c.uploadFrom(Readable.from([Buffer.from('ok')]), t); await c.remove(t); return true; });
 
 // ------------------------------------------------------------- Internet (espace client sur le serveur Jana)
 // Le client est reconnu par sa licence signée : le serveur dit quel espace et combien de copies il peut garder.
