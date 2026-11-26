@@ -53,7 +53,7 @@ test('lots : dévalider une vente remet les quantités dans les bons lots', () =
   doc('BR', fourn, [{ article_id: a.id, qte: 5, prix_ht: 50, lot_numero: 'A', lot_dlc: jour(10) }]);
   const fa = doc('FA', client, [{ article_id: a.id, qte: 3 }]);
   assert.equal(api.lots_liste({ article_id: a.id }, admin)[0].stock, 2);
-  api.documents_devalider({ id: fa.id }, admin);
+  api.documents_devalider({ id: fa.id, motif: 'correction de test' }, admin);
   assert.equal(api.lots_liste({ article_id: a.id }, admin)[0].stock, 5);
 });
 
@@ -71,8 +71,8 @@ test('numéros de série et garantie : entrée, vente, doublon, retour, annulati
   assert.equal(s1.sous_garantie, true);
   assert.equal(s1.garantie_fin.slice(0, 4), String(Number(jour(0).slice(0, 4)) + 1));
   assert.throws(() => doc('FA', client, [{ article_id: a.id, qte: 1, series: ['S1'] }]), /introuvable/, 'déjà vendu');
-  assert.throws(() => api.documents_devalider({ id: br.id }, admin), /déjà été vendu/);
-  api.documents_devalider({ id: fa.id }, admin);
+  assert.throws(() => api.documents_devalider({ id: br.id, motif: 'correction de test' }, admin), /déjà été vendu/);
+  api.documents_devalider({ id: fa.id, motif: 'correction de test' }, admin);
   assert.equal(api.series_liste({ article_id: a.id, statut: 'stock' }, admin).length, 2, 'la dévalidation remet le numéro en stock');
   const fa2 = doc('FA', client, [{ article_id: a.id, qte: 1, series: ['S2'] }]);
   assert.equal(api.series_liste({ article_id: a.id, statut: 'stock' }, admin).length, 1);

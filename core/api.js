@@ -9,6 +9,8 @@ import { creerPostes } from './postes.js';
 import { creerHorsLigne } from './horsligne.js';
 import { creerImport } from './import.js';
 import { creerReappro } from './reappro.js';
+import { creerAudit, auditerMethodes } from './audit.js';
+import { creerReception } from './reception.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -330,7 +332,8 @@ export function creerApi(db) {
       if (tiers.bloque) erreur('Ce tiers est bloqué');
       for (const l of data.lignes) {
         if (!l.article_id) erreur('Une ligne n\'a pas d\'article');
-        if (!(num(l.qte) > 0)) erreur('Quantité invalide');
+        // Une ligne de réception peut être à zéro (non livrée, refusée, à compter) : c'est ce qui documente l'écart avec la commande.
+        if (!(num(l.qte) > 0) && !(data.type === 'BR' && l.origine_ligne_id)) erreur('Quantité invalide');
         if (num(l.prix_ht) < 0) erreur('Prix invalide');
       }
       return transaction(db, () => {
@@ -564,16 +567,19 @@ export function creerApi(db) {
   Object.assign(api, creerHorsLigne(db, api, { autoriser, params, un, run }));
   Object.assign(api, creerImport(db, api, { autoriser, un, run, erreur }));
   Object.assign(api, creerReappro(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui }));
+  Object.assign(api, creerAudit(db, api, { autoriser, q, run, erreur }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
+  Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
-  const AFFAIRES = /^(documents|reglements|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const AFFAIRES = /^(documents|reglements|commande|reception|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
+  const ECRITURES = /(enregistrer|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {
       api[nom] = (...a) => { if (api._lic.bloquee) erreur(api._lic.message || 'Licence : mode lecture seule'); return f(...a); };
     }
   }
+  auditerMethodes(db, api, api._journal);     // en dernier : enveloppe de journalisation autour de tout le reste
   return api;
 }

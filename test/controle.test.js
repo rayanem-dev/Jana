@@ -24,7 +24,7 @@ test('clôture de période : plus aucune écriture dans un mois fermé, réouver
   const f = facture(c, '2026-03-10');
   api.cloture_fermer({ annee: 2026, mois: 3, domaine: 'V' }, admin);
   assert.throws(() => facture(c, '2026-03-20'), /clôturée/);
-  assert.throws(() => api.documents_devalider({ id: f.id }, admin), /clôturée/);
+  assert.throws(() => api.documents_devalider({ id: f.id, motif: 'correction de test' }, admin), /clôturée/);
   assert.doesNotThrow(() => facture(c, '2026-04-02'), 'le mois suivant reste ouvert');
   assert.doesNotThrow(() => api.documents_enregistrer({ domaine: 'A', type: 'BR', date: '2026-03-20', tiers_id: api.tiers_enregistrer({ code: 'F9', type: 'F', nom_fr: 'F' }, admin).id, lignes: [{ article_id: a.id, qte: 1, prix_ht: 50, tva_taux: 19 }] }, admin), 'achats non fermés');
   assert.throws(() => api.cloture_ouvrir({ annee: 2026, mois: 3, domaine: 'V' }, user('v1', 'ventes')), /refusé/);

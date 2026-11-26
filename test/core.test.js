@@ -48,7 +48,7 @@ test('achat puis vente : le stock suit les documents validés', () => {
   const fa = api.documents_enregistrer({ type: 'FA', tiers_id: client.id, lignes: [ligne(art, 5, 100)] }, admin);
   api.documents_valider({ id: fa.id }, admin);
   assert.equal(api.stock_etat({}, admin)[0].qte, 15);
-  api.documents_devalider({ id: fa.id }, admin);
+  api.documents_devalider({ id: fa.id, motif: 'erreur de saisie' }, admin);
   assert.equal(api.stock_etat({}, admin)[0].qte, 20);
 });
 
@@ -87,7 +87,7 @@ test('règlement : affectation, reste à payer et solde', () => {
   assert.equal(api.tiers_solde({ id: client.id }, admin).solde, 690);
   assert.equal(api.compte_solde({ id: 1 }), 500);
   assert.throws(() => api.reglements_enregistrer({ tiers_id: client.id, compte_id: 1, sens: 'E', montant: 900, documents: [{ document_id: fa.id, montant: 900 }] }, admin), /dépasse/);
-  assert.throws(() => api.documents_devalider({ id: fa.id }, admin), /règlements/);
+  assert.throws(() => api.documents_devalider({ id: fa.id, motif: 'correction de test' }, admin), /règlements/);
 });
 
 test('plafond de crédit client', () => {

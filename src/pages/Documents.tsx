@@ -195,7 +195,7 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
       <Champ label={t('observation')} large><textarea rows={2} value={d.observation ?? ''} disabled={verrou} onChange={(ev) => setD({ ...d, observation: ev.target.value })} /></Champ>
       <div className="pied">
         {d.id && !verrou && <button className="danger" onClick={() => confirm(t('confirmer_sup')) && agir('documents_supprimer', { id: d.id }, onClose)}>{t('supprimer')}</button>}
-        {d.id && verrou && session?.role === 'admin' && <button onClick={() => agir('documents_devalider', { id: d.id }, setD)}>{t('devalider')}</button>}
+        {d.id && verrou && session?.role === 'admin' && <button onClick={() => { const m = prompt(t('motif_correction')); if (m) void agir('documents_devalider', { id: d.id, motif: m }, setD); }}>{t('devalider')}</button>}
         {d.id && SUITES[d.type]?.map((s) => <button key={s} onClick={() => agir('documents_transformer', { id: d.id, type: s }, onOuvrir)}>{t('transformer').replace('…', '')} {nomDoc(d.domaine, s, langue)}</button>)}
         {d.id && <button onClick={imprimer}>{t('imprimer')}</button>}
         {d.id && estBureau() && <button onClick={() => window.gc!.pdf(d.ref ?? 'document')}>{t('pdf')}</button>}

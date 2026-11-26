@@ -436,4 +436,29 @@ export const MIGRATIONS = [
   );
   INSERT OR IGNORE INTO parametres (cle, valeur) VALUES ('pos_produit_inconnu', '1');
   `,
+  // 9 : journal d'audit (qui a fait quoi) ; réceptions liées aux commandes (commandé / reçu / écart, motifs, reliquat soldé)
+  `
+  CREATE TABLE journal (
+    id INTEGER PRIMARY KEY,
+    quand TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    user_id INTEGER,
+    login TEXT,
+    action TEXT NOT NULL,
+    entite TEXT,                               -- document, article, ticket, reglement, utilisateur…
+    entite_id INTEGER,
+    ref TEXT,                                  -- numéro lisible (FA26/00012, code article…)
+    detail TEXT                                -- JSON : avant / après, montants, motif
+  );
+  CREATE INDEX idx_journal_quand ON journal(quand);
+  CREATE INDEX idx_journal_action ON journal(action);
+
+  ALTER TABLE lignes ADD COLUMN origine_ligne_id INTEGER;   -- ligne de commande dont provient la ligne de réception
+  ALTER TABLE lignes ADD COLUMN qte_commandee REAL;         -- quantité commandée au moment de la réception
+  ALTER TABLE lignes ADD COLUMN ecart_motif TEXT;           -- non_recu | errone | abime | autre
+  ALTER TABLE documents ADD COLUMN solde INTEGER NOT NULL DEFAULT 0;   -- commande soldée (reliquat abandonné)
+  ALTER TABLE documents ADD COLUMN solde_motif TEXT;
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
+    ('reception_aveugle', '0'), ('reception_separation', '0'), ('reception_tolerance_pct', '0'),
+    ('achat_ecart_prix_pct', '10'), ('antidatage_jours', '0');
+  `,
 ];
