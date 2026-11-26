@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel, estBureau } from '../api';
 import { enLettres, nomDoc, useLangue, useT } from '../i18n';
-import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, useCharge, useModule } from '../ui';
+import { BandeauAchats } from './AchatsAlertes';
+import SuiviCommande from './SuiviCommande';
+import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, qfmt, useCharge, useModule, demander } from '../ui';
 import type { Article } from './Articles';
 import type { Tiers } from './Tiers';
 
 type Dom = 'V' | 'A';
-type L = { article_id: number; article_code?: string; designation?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; lot_numero?: string; lot_dlc?: string; lot_id?: number | null; series?: string | null };
+type L = { article_id: number; article_code?: string; designation?: string; article_designation_fr?: string; article_designation_ar?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; lot_numero?: string; lot_dlc?: string; origine_ligne_id?: number | null; qte_commandee?: number | null; ecart_motif?: string | null; lot_id?: number | null; series?: string | null };
 type Doc = {
   id?: number; domaine: Dom; type: string; ref?: string; date: string; tiers_id: number | ''; depot_id: number; statut?: string; remise_pct: number; timbre_actif: number;
   observation?: string; num_bon_cmd?: string; lignes: L[]; total_ht?: number; total_remise?: number; total_tva?: number; timbre?: number; net_a_payer?: number; regle?: number; reste?: number;
@@ -59,6 +61,7 @@ export default function Documents({ domaine }: { domaine: Dom }) {
         <label>{t('date_au')} <input type="date" value={au} onChange={(e) => setAu(e.target.value)} style={{ width: 150 }} /></label>
         <div className="fin"><button className="primaire" onClick={() => setOuvert(nouveau())}>+ {nomDoc(domaine, type, langue)}</button></div>
       </div>
+      {domaine === 'A' && <BandeauAchats />}
       <div className="onglets" role="tablist">{TYPES[domaine].map((x) => <button key={x} role="tab" aria-selected={x === type} className={x === type ? 'actif' : ''} onClick={() => setType(x)}>{nomDoc(domaine, x, langue)}</button>)}</div>
       <Erreur texte={err} />
       <Table<Ligne> lignes={liste} onClick={(d) => ouvrir(d.id)} cols={[
@@ -67,7 +70,7 @@ export default function Documents({ domaine }: { domaine: Dom }) {
         { titre: t('reste'), num: true, rendu: (d) => (d.statut === 'valide' && ['TK', 'FA', 'FF', 'BL', 'BR'].includes(d.type) ? fmt(d.reste) : '') },
         { titre: t('statut'), rendu: (d) => <span className={`etiquette ${d.statut === 'valide' ? 'ok' : ''}`}>{d.statut === 'valide' ? t('valide') : t('brouillon')}</span> },
       ]} />
-      {ouvert && <Editeur doc={ouvert} onClose={() => { setOuvert(null); recharger(); }} onOuvrir={setOuvert} />}
+      {ouvert && <Editeur key={ouvert.id ?? 'nouveau'} doc={ouvert} onClose={() => { setOuvert(null); recharger(); }} onOuvrir={setOuvert} />}
     </>
   );
 }
@@ -84,6 +87,16 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   const [p] = useCharge<P>(() => appel('parametres_publics'), [], {});
   const [session] = useCharge<{ role: string } | null>(() => appel('session'), [], null);
   const verrou = d.statut === 'valide';
+  const [propose, setPropose] = useState<number>(0);
+  /** Commande fournisseur neuve : dès que le fournisseur est choisi, ses articles en alerte sont proposés (quantités de la dernière commande). */
+  const choisirTiers = async (id: number) => {
+    setD((x) => ({ ...x, tiers_id: id }));
+    if (!(d.domaine === 'A' && d.type === 'CA' && !d.id && id && d.lignes.length === 0)) return;
+    try {
+      const r = await appel<{ lignes: { article_id: number; designation: string; qte: number; prix_ht: number; tva_taux: number }[] }>('reappro_proposition', { fournisseur_id: id });
+      if (r.lignes.length) { setD((x) => ({ ...x, tiers_id: id, lignes: r.lignes.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: 0, tva_taux: l.tva_taux })) })); setPropose(r.lignes.length); } else setPropose(0);
+    } catch (x) { setE(msg(x)); }
+  };
   const ligneVide: L = { article_id: 0, qte: 1, prix_ht: 0, remise_pct: 0, tva_taux: 0 };
   const cible = tiers.find((x) => x.id === d.tiers_id);
   const tot = useMemo(() => totaux(d, !!cible?.exonere_tva, p), [d, cible, p]);
@@ -111,13 +124,16 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   };
   const entree = ['BR', 'FF', 'AV'].includes(d.type);
 
-  const sauver = async (): Promise<Doc | null> => {
-    try { const r = await appel<Doc>('documents_enregistrer', d); setD(r); setE(''); return r; } catch (x) { setE(msg(x)); return null; }
+  type Sup = { login: string; mdp: string };
+  const [supDem, setSupDem] = useState<{ fn: (s: Sup) => Promise<unknown>; message: string } | null>(null);
+  const [supSaisie, setSupSaisie] = useState({ login: '', mdp: '' });
+  const [suivi, setSuivi] = useState(false);
+  /** Exécute l'action ; si un contrôle exige un responsable (excédent, hors commande, écart de prix…), son identifiant et son mot de passe sont demandés. */
+  const avecSup = async (fn: (s?: Sup) => Promise<unknown>) => {
+    try { await fn(); setE(''); } catch (x) { const m = msg(x); if (/responsable/.test(m)) { setE(m); setSupDem({ fn: (s) => fn(s), message: m }); } else setE(m); }
   };
-  const valider = async () => {
-    const r = await sauver(); if (!r) return;
-    try { setD(await appel('documents_valider', { id: r.id })); setE(''); } catch (x) { setE(msg(x)); }
-  };
+  const sauverBrut = async (sup?: Sup): Promise<Doc> => { const r = await appel<Doc>('documents_enregistrer', { ...d, superviseur: sup }); setD(r); return r; };
+  const valider = () => avecSup(async (sup) => { const r = await sauverBrut(sup); setD(await appel('documents_valider', { id: r.id, superviseur: sup })); });
   const agir = async (m: string, args: object, apres?: (r: any) => void) => {
     try { const r = await appel(m, args); setE(''); apres?.(r); } catch (x) { setE(msg(x)); }
   };
@@ -126,9 +142,10 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   return (
     <Modal large titre={`${nomDoc(d.domaine, d.type, langue)} ${d.ref ?? ''}`} onClose={onClose}>
       <Erreur texte={e} />
+      {propose > 0 && !d.id && <div className="bandeau info" role="status">📦 {t('al_prerempli').replace('{n}', String(propose))}</div>}
       <div className="grille">
         <Champ label={t('tiers')}>
-          <select value={d.tiers_id} disabled={verrou} onChange={(ev) => setD({ ...d, tiers_id: Number(ev.target.value) })}>
+          <select value={d.tiers_id} disabled={verrou} onChange={(ev) => void choisirTiers(Number(ev.target.value))}>
             <option value="" />{tiers.filter((x) => !x.bloque || x.id === d.tiers_id).map((x) => <option key={x.id} value={x.id}>{x.nom_fr}</option>)}
           </select>
         </Champ>
@@ -155,14 +172,24 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
                 <td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td>
                 <td>{!verrou && <button className="icone" aria-label={t('supprimer')} onClick={() => setD({ ...d, lignes: d.lignes.filter((_, j) => j !== i) })}>✕</button>}</td>
               </tr>
-              {((lots && a?.multi_lots && entree) || (seriesOn && a?.suivi_serie)) && (
+              {d.type === 'BR' && l.origine_ligne_id != null && (
+                <tr key={`${i}-r`}><td colSpan={7} style={{ background: 'var(--survol)' }}>
+                  <div className="grille">
+                    {l.qte_commandee != null && <span className="doux">{t('rc_attendu')} : <strong>{qfmt(l.qte_commandee)}</strong> · {t('rc_ecart')} : <strong style={{ color: l.qte < l.qte_commandee ? 'var(--alerte)' : undefined }}>{qfmt(l.qte - l.qte_commandee)}</strong></span>}
+                    <Champ label={t('rc_motif')}><select value={l.ecart_motif ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { ecart_motif: ev.target.value || null })}>
+                      <option value="">—</option><option value="non_recu">{t('rc_m_non_recu')}</option><option value="errone">{t('rc_m_errone')}</option><option value="abime">{t('rc_m_abime')}</option><option value="autre">{t('rc_m_autre')}</option>
+                    </select></Champ>
+                  </div>
+                </td></tr>
+              )}
+              {(!!((lots && a?.multi_lots && entree) || (seriesOn && a?.suivi_serie))) && (
                 <tr key={`${i}-s`}><td colSpan={7} style={{ background: 'var(--survol)' }}>
                   <div className="grille">
-                    {lots && a?.multi_lots && entree && <>
+                    {!!(lots && a?.multi_lots && entree) && <>
                       <Champ label={t('lot')}><input value={l.lot_numero ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { lot_numero: ev.target.value })} /></Champ>
                       <Champ label={t('dlc')}><input type="date" value={l.lot_dlc ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { lot_dlc: ev.target.value })} /></Champ>
                     </>}
-                    {seriesOn && a?.suivi_serie && <Champ label={t('series')} large><textarea rows={Math.min(5, Math.max(2, Math.round(l.qte)))} value={l.series ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { series: ev.target.value })} /></Champ>}
+                    {!!(seriesOn && a?.suivi_serie) && <Champ label={t('series')} large><textarea rows={Math.min(5, Math.max(2, Math.round(l.qte)))} value={l.series ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { series: ev.target.value })} /></Champ>}
                   </div>
                 </td></tr>
               )}</>
@@ -182,13 +209,28 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
       <Champ label={t('observation')} large><textarea rows={2} value={d.observation ?? ''} disabled={verrou} onChange={(ev) => setD({ ...d, observation: ev.target.value })} /></Champ>
       <div className="pied">
         {d.id && !verrou && <button className="danger" onClick={() => confirm(t('confirmer_sup')) && agir('documents_supprimer', { id: d.id }, onClose)}>{t('supprimer')}</button>}
-        {d.id && verrou && session?.role === 'admin' && <button onClick={() => agir('documents_devalider', { id: d.id }, setD)}>{t('devalider')}</button>}
-        {d.id && SUITES[d.type]?.map((s) => <button key={s} onClick={() => agir('documents_transformer', { id: d.id, type: s }, onOuvrir)}>{t('transformer').replace('…', '')} {nomDoc(d.domaine, s, langue)}</button>)}
+        {d.id && verrou && session?.role === 'admin' && <button onClick={async () => { const m = await demander(t('motif_correction')); if (m) void agir('documents_devalider', { id: d.id, motif: m }, setD); }}>{t('devalider')}</button>}
+        {d.id && verrou && d.type === 'CA' && <>
+          <button className="primaire" onClick={() => agir('reception_depuis_commande', { commande_id: d.id }, onOuvrir)}>{t('rc_creer')}</button>
+          <button onClick={() => setSuivi(true)}>{t('rc_suivi')}</button>
+          <button onClick={async () => { const m = await demander(t('rc_solder_q')); if (m) void agir('commande_solder', { id: d.id, motif: m }, () => setSuivi(true)); }}>{t('rc_solder')}</button>
+        </>}
+        {d.id && SUITES[d.type]?.filter((s) => !(d.type === 'CA' && s === 'BR')).map((s) => <button key={s} onClick={() => agir('documents_transformer', { id: d.id, type: s }, onOuvrir)}>{t('transformer').replace('…', '')} {nomDoc(d.domaine, s, langue)}</button>)}
         {d.id && <button onClick={imprimer}>{t('imprimer')}</button>}
         {d.id && estBureau() && <button onClick={() => window.gc!.pdf(d.ref ?? 'document')}>{t('pdf')}</button>}
-        {!verrou && <button onClick={sauver}>{t('enregistrer')}</button>}
+        {!verrou && <button onClick={() => avecSup((sup) => sauverBrut(sup))}>{t('enregistrer')}</button>}
         {!verrou && <button className="primaire" onClick={valider}>{t('valider')}</button>}
       </div>
+      {suivi && d.id && <SuiviCommande id={d.id} onClose={() => setSuivi(false)} />}
+      {supDem && (
+        <Modal titre={t('superviseur')} onClose={() => setSupDem(null)}>
+          <p className="doux">{supDem.message}</p>
+          <label className="champ"><span>{t('login')}</span><input autoFocus value={supSaisie.login} onChange={(ev) => setSupSaisie({ ...supSaisie, login: ev.target.value })} autoComplete="off" /></label>
+          <label className="champ"><span>{t('mdp')}</span><input type="password" value={supSaisie.mdp} onChange={(ev) => setSupSaisie({ ...supSaisie, mdp: ev.target.value })} autoComplete="off" /></label>
+          <div className="pied"><button onClick={() => setSupDem(null)}>{t('annuler')}</button>
+            <button className="primaire" onClick={async () => { const f = supDem.fn; setSupDem(null); try { await f(supSaisie); setE(''); } catch (x) { setE(msg(x)); } setSupSaisie({ login: '', mdp: '' }); }}>{t('valider')}</button></div>
+        </Modal>
+      )}
       {d.id && createPortal(<Impression d={d} p={p} cible={cible} tot={tot} modele={Number(cible?.modele_facture) || Number(p.modele_facture) || 1} poids={new Map(articles.map((a) => [a.id!, Number(a.poids) || 0]))} />, document.body)}
     </Modal>
   );
@@ -206,19 +248,19 @@ function Impression({ d, p, cible, tot, modele, poids }: { d: Doc; p: P; cible?:
         <div><h1>{p.societe_nom}</h1><div>{p.societe_adresse}</div><div>{p.societe_tel}</div>
           <div>{[ident(t('nif'), p.societe_mf), ident(t('rc'), p.societe_rc), ident(t('ai'), p.societe_ai), ident(t('nis'), p.societe_nis)].filter(Boolean).join(' — ')}</div></div>
         <div><h1>{nomDoc(d.domaine, d.type, langue)} {d.ref}</h1><div>{t('date')} : {d.date}</div>
-          <div><strong>{d.tiers_nom ?? cible?.nom_fr}</strong></div><div>{d.tiers_adresse ?? cible?.adresse}</div>
+          <div><strong>{langue === 'ar' && d.tiers_nom_ar ? d.tiers_nom_ar : (d.tiers_nom ?? cible?.nom_fr)}</strong></div><div>{d.tiers_adresse ?? cible?.adresse}</div>
           <div>{[ident(t('nif'), d.tiers_mf), ident(t('rc'), d.tiers_rc), ident(t('nis'), d.tiers_nis)].filter(Boolean).join(' — ')}</div></div>
       </div>
       {modele === 2 ? (
         <table>
           <thead><tr><th>{t('designation')}</th><th className="num">{t('qte')}</th><th className="num">{t('prix_ht')} {t('tva')}</th><th className="num">{t('montant')}</th></tr></thead>
-          <tbody>{d.lignes.map((l, i) => <tr key={i}><td>{l.designation}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht * (1 + l.tva_taux / 100))}</td><td className="num">{fmt(ttc(l))}</td></tr>)}</tbody>
+          <tbody>{d.lignes.map((l, i) => <tr key={i}><td>{nomLigne(l, langue)}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht * (1 + l.tva_taux / 100))}</td><td className="num">{fmt(ttc(l))}</td></tr>)}</tbody>
         </table>
       ) : (
         <table>
           <thead><tr><th>{t('code')}</th><th>{t('designation')}</th><th className="num">{t('qte')}</th><th className="num">{t('prix_ht')}</th><th className="num">{t('remise')}</th><th className="num">{t('tva')} %</th>{modele === 3 && <th className="num">{t('poids')}</th>}<th className="num">{t('montant_ht')}</th></tr></thead>
           <tbody>{d.lignes.map((l, i) => (
-            <tr key={i}><td>{l.article_code}</td><td>{l.designation}{l.lot_numero ? ` (${t('lot')} ${l.lot_numero})` : ''}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht)}</td><td className="num">{l.remise_pct || ''}</td><td className="num">{l.tva_taux}</td>{modele === 3 && <td className="num">{fmt((poids.get(l.article_id) || 0) * l.qte, 3)}</td>}<td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td></tr>
+            <tr key={i}><td>{l.article_code}</td><td>{nomLigne(l, langue)}{l.lot_numero ? ` (${t('lot')} ${l.lot_numero})` : ''}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht)}</td><td className="num">{l.remise_pct || ''}</td><td className="num">{l.tva_taux}</td>{modele === 3 && <td className="num">{fmt((poids.get(l.article_id) || 0) * l.qte, 3)}</td>}<td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td></tr>
           ))}</tbody>
         </table>
       )}

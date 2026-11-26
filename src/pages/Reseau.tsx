@@ -3,8 +3,8 @@ import { appel, estBureau, type Reseau } from '../api';
 import { useT } from '../i18n';
 import { Case, Champ, Erreur, Table, msg } from '../ui';
 
-type P = { id: string; nom: string; ip: string | null; statut: string; reserve: number; principal: number; derniere: string; connecte: boolean; absent_h: number };
-type Liste = { places: number; utilises: number; delai_h: number; auto: boolean; navigateur: boolean; postes: P[] };
+type P = { id: string; nom: string; ip: string | null; version?: string | null; statut: string; reserve: number; principal: number; derniere: string; connecte: boolean; absent_h: number };
+type Liste = { places: number; utilises: number; delai_h: number; auto: boolean; navigateur: boolean; verificateur: boolean; postes: P[] };
 type J = { id: number; date: string; type: string; poste: string; detail: string };
 
 /** Partage sur le réseau du magasin : places, postes, journal, mise à jour depuis le serveur. */
@@ -51,7 +51,7 @@ export default function ReseauPostes() {
           <h3>{t('postes')} · {l.utilises} / {l.places} {t('rs_places')}</h3>
           <Table<P> lignes={l.postes} cols={[
             { titre: t('poste'), rendu: (x) => <>{x.nom}{x.reserve ? ' 🔒' : ''}</> },
-            { titre: 'IP', rendu: (x) => x.ip || '' },
+            { titre: 'IP', rendu: (x) => x.ip || '' }, { titre: t('mj_version'), rendu: (x) => (x.version ? `v${x.version}` : '') },
             { titre: t('rs_etat'), rendu: libelleStatut },
             { titre: '', rendu: (x) => (x.principal ? '' : (
               <span className="actions-ligne">
@@ -65,6 +65,8 @@ export default function ReseauPostes() {
             <Champ label={t('rs_delai')}><input type="number" min={1} max={72} defaultValue={l.delai_h} onBlur={(ev) => reglage({ delai_h: Number(ev.target.value) })} /></Champ>
             <Case label={t('rs_auto')} valeur={l.auto} onChange={(v) => reglage({ auto: v })} />
             <Case label={t('rs_navigateur')} valeur={l.navigateur} onChange={(v) => reglage({ navigateur: v })} />
+            <Case label={t('rs_verificateur')} valeur={l.verificateur} onChange={(v) => reglage({ verificateur: v })} />
+            {l.verificateur && etat.urls[0] && <p className="doux">{t('rs_verificateur_url')} : <code dir="ltr">{etat.urls[0]}/prix</code></p>}
           </div>
           <p className="doux">{t('rs_wifi')}</p>
         </>

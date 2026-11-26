@@ -7,6 +7,12 @@ import { creerControle } from './controle.js';
 import { creerAvance } from './avance.js';
 import { creerPostes } from './postes.js';
 import { creerHorsLigne } from './horsligne.js';
+import { creerImport } from './import.js';
+import { creerReappro } from './reappro.js';
+import { creerAudit, auditerMethodes } from './audit.js';
+import { creerReception } from './reception.js';
+import { creerJournee } from './journee.js';
+import { creerBoutique } from './boutique.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -101,10 +107,10 @@ export function creerApi(db) {
 
   function chargerDoc(id) {
     const d = un(`SELECT d.*, t.nom_fr AS tiers_nom, t.code AS tiers_code, t.adresse AS tiers_adresse,
-                         t.mf AS tiers_mf, t.rc AS tiers_rc, t.nis AS tiers_nis, t.ai AS tiers_ai
+                         t.mf AS tiers_mf, t.rc AS tiers_rc, t.nis AS tiers_nis, t.ai AS tiers_ai, t.nom_ar AS tiers_nom_ar
                   FROM documents d JOIN tiers t ON t.id = d.tiers_id WHERE d.id = ?`, id);
     if (!d) erreur('Document introuvable');
-    d.lignes = q(`SELECT l.*, a.code AS article_code FROM lignes l JOIN articles a ON a.id = l.article_id
+    d.lignes = q(`SELECT l.*, a.code AS article_code, a.designation_fr AS article_designation_fr, a.designation_ar AS article_designation_ar FROM lignes l JOIN articles a ON a.id = l.article_id
                   WHERE l.document_id = ? ORDER BY l.ordre, l.id`, id);
     d.regle = arrondi(un('SELECT COALESCE(SUM(montant),0) AS s FROM reglement_docs WHERE document_id = ?', id).s);
     d.reste = arrondi(d.net_a_payer - d.regle);
@@ -122,8 +128,8 @@ export function creerApi(db) {
 
   // ---------- Référentiels génériques ----------
   const TABLES = {
-    articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description', 'reference2', 'reference3', 'reference4', 'marque_id', 'poids', 'volume', 'plu', 'vente_vrac', 'cartons_seulement', 'prix_p3', 'prix_p4', 'prix_negociable', 'prix_variables', 'seuil_p3', 'seuil_detail', 'seuil_gros', 'prix_auto', 'stock_critique', 'stock_max', 'suivi_stock', 'taux_dd', 'taux_daps', 'taux_tsc', 'taux_tee', 'multi_lots', 'suivi_serie', 'garantie_mois', 'est_kit'], requis: ['code', 'designation_fr'], uniques: 'code' },
-    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation', 'groupe_id', 'specialite_id', 'objectif_ca', 'delai_paiement', 'bloquer_apres_jours', 'appeler_avant_jours', 'majoration_marge', 'remise_mode', 'remise_achat', 'inspection', 'resilie', 'modele_facture'], requis: ['code', 'nom_fr'] },
+    articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description', 'reference2', 'reference3', 'reference4', 'marque_id', 'poids', 'volume', 'plu', 'vente_vrac', 'cartons_seulement', 'prix_p3', 'prix_p4', 'prix_negociable', 'prix_variables', 'seuil_p3', 'seuil_detail', 'seuil_gros', 'prix_auto', 'stock_critique', 'stock_max', 'suivi_stock', 'taux_dd', 'taux_daps', 'taux_tsc', 'taux_tee', 'multi_lots', 'suivi_serie', 'garantie_mois', 'est_kit', 'provisoire', 'provisoire_le', 'provisoire_par'], requis: ['code', 'designation_fr'], uniques: 'code' },
+    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation', 'groupe_id', 'specialite_id', 'objectif_ca', 'delai_paiement', 'bloquer_apres_jours', 'appeler_avant_jours', 'majoration_marge', 'remise_mode', 'remise_achat', 'inspection', 'resilie', 'modele_facture', 'carte'], requis: ['code', 'nom_fr'] },
     familles: { module: 'articles', champs: ['nom_fr', 'nom_ar', 'parent_id', 'commission'], requis: ['nom_fr'] },
     depots: { module: 'stock', champs: ['nom_fr', 'nom_ar', 'adresse'], requis: ['nom_fr'] },
     comptes: { module: 'tresorerie', champs: ['nom_fr', 'nom_ar', 'type', 'solde_initial', 'bloque'], requis: ['nom_fr'] },
@@ -184,7 +190,7 @@ export function creerApi(db) {
     parametres_publics: (_a, user) => {
       autoriser(user, 'accueil');
       const p = params();
-      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif', 'pos_modif_prix', 'tiers_comptoir_id', 'ticket_pied', 'modele_facture', 'fidelite_val_point', 'fidelite_seuil', 'fidelite_pct', 'pos_manuel', 'pos_remise_max', 'balance_prefixe', 'balance_mode'].includes(k)));
+      return Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('societe_') || k.startsWith('timbre_') || ['devise', 'stock_negatif', 'pos_modif_prix', 'tiers_comptoir_id', 'ticket_pied', 'modele_facture', 'fidelite_val_point', 'fidelite_seuil', 'fidelite_pct', 'pos_manuel', 'pos_produit_inconnu', 'pos_remise_max', 'balance_prefixe', 'balance_mode'].includes(k)));
     },
     parametres_lire: (_a, user) => { autoriser(user, 'parametres'); return params(); },
     parametres_ecrire(data, user) {
@@ -289,7 +295,8 @@ export function creerApi(db) {
       const c = un('SELECT solde_initial FROM comptes WHERE id = ?', id);
       const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E' AND mode NOT IN ('P','F','A')", id).s;
       const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S' AND mode NOT IN ('P','F','A')", id).s;
-      return arrondi(c.solde_initial + e - s);
+      const ch = un('SELECT COALESCE(SUM(montant),0) AS s FROM charges WHERE compte_id = ?', id).s;
+      return arrondi(c.solde_initial + e - s - ch);
     },
 
     // ---------- Documents ----------
@@ -328,7 +335,8 @@ export function creerApi(db) {
       if (tiers.bloque) erreur('Ce tiers est bloqué');
       for (const l of data.lignes) {
         if (!l.article_id) erreur('Une ligne n\'a pas d\'article');
-        if (!(num(l.qte) > 0)) erreur('Quantité invalide');
+        // Une ligne de réception peut être à zéro (non livrée, refusée, à compter) : c'est ce qui documente l'écart avec la commande.
+        if (!(num(l.qte) > 0) && !(data.type === 'BR' && l.origine_ligne_id)) erreur('Quantité invalide');
         if (num(l.prix_ht) < 0) erreur('Prix invalide');
       }
       return transaction(db, () => {
@@ -366,8 +374,8 @@ export function creerApi(db) {
           for (const [aid, qte] of parArticle) {
             const dispo = stockDe(aid, d.depot_id);
             if (dispo < qte && d.domaine === 'V' && params().stock_negatif !== '1') {
-              const a = un('SELECT designation_fr, suivi_stock FROM articles WHERE id = ?', aid);
-              if (a.suivi_stock) erreur(`Stock insuffisant pour « ${a.designation_fr} » (disponible : ${dispo}, demandé : ${qte})`);
+              const a = un('SELECT designation_fr, suivi_stock, provisoire FROM articles WHERE id = ?', aid);
+              if (a.suivi_stock && !a.provisoire) erreur(`Stock insuffisant pour « ${a.designation_fr} » (disponible : ${dispo}, demandé : ${qte})`);
             }
           }
         }
@@ -560,16 +568,23 @@ export function creerApi(db) {
   Object.assign(api, creerCaisse(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, calculerTotaux, chargerDoc, ext }));
   Object.assign(api, creerPostes(db, api, { autoriser, params, q, un, run, erreur, ext }));
   Object.assign(api, creerHorsLigne(db, api, { autoriser, params, un, run }));
+  Object.assign(api, creerImport(db, api, { autoriser, un, run, erreur }));
+  Object.assign(api, creerReappro(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui }));
+  Object.assign(api, creerAudit(db, api, { autoriser, q, run, erreur }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
+  Object.assign(api, creerBoutique(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
+  Object.assign(api, creerJournee(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
+  Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
-  const AFFAIRES = /^(documents|reglements|articles|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|rejouer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const AFFAIRES = /^(documents|reglements|commande|reception|charge|perte|coffre|inventaire|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
+  const ECRITURES = /(enregistrer|ouvrir|compter|cloturer|importer|ajouter|declarer|mouvement|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {
       api[nom] = (...a) => { if (api._lic.bloquee) erreur(api._lic.message || 'Licence : mode lecture seule'); return f(...a); };
     }
   }
+  auditerMethodes(db, api, api._journal);     // en dernier : enveloppe de journalisation autour de tout le reste
   return api;
 }

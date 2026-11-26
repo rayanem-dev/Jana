@@ -422,4 +422,119 @@ export const MIGRATIONS = [
     recu_le TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 8 : alertes de stock persistantes (report, désactivation), produits provisoires créés en caisse
+  `
+  ALTER TABLE articles ADD COLUMN provisoire INTEGER NOT NULL DEFAULT 0;      -- créé en caisse (produit inconnu), à compléter par l'acheteur
+  ALTER TABLE articles ADD COLUMN provisoire_le TEXT;
+  ALTER TABLE articles ADD COLUMN provisoire_par TEXT;
+  CREATE TABLE alertes_stock (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+    statut TEXT NOT NULL DEFAULT 'reporte',    -- reporte | desactive
+    jusqua TEXT,                               -- fin du report (AAAA-MM-JJ)
+    note TEXT,
+    maj TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES ('pos_produit_inconnu', '1');
+  `,
+  // 9 : journal d'audit (qui a fait quoi) ; réceptions liées aux commandes (commandé / reçu / écart, motifs, reliquat soldé)
+  `
+  CREATE TABLE journal (
+    id INTEGER PRIMARY KEY,
+    quand TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    user_id INTEGER,
+    login TEXT,
+    action TEXT NOT NULL,
+    entite TEXT,                               -- document, article, ticket, reglement, utilisateur…
+    entite_id INTEGER,
+    ref TEXT,                                  -- numéro lisible (FA26/00012, code article…)
+    detail TEXT                                -- JSON : avant / après, montants, motif
+  );
+  CREATE INDEX idx_journal_quand ON journal(quand);
+  CREATE INDEX idx_journal_action ON journal(action);
+
+  ALTER TABLE lignes ADD COLUMN origine_ligne_id INTEGER;   -- ligne de commande dont provient la ligne de réception
+  ALTER TABLE lignes ADD COLUMN qte_commandee REAL;         -- quantité commandée au moment de la réception
+  ALTER TABLE lignes ADD COLUMN ecart_motif TEXT;           -- non_recu | errone | abime | autre
+  ALTER TABLE documents ADD COLUMN solde INTEGER NOT NULL DEFAULT 0;   -- commande soldée (reliquat abandonné)
+  ALTER TABLE documents ADD COLUMN solde_motif TEXT;
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES
+    ('reception_aveugle', '0'), ('reception_separation', '0'), ('reception_tolerance_pct', '0'),
+    ('achat_ecart_prix_pct', '10'), ('antidatage_jours', '0');
+  `,
+  // 10 : version logicielle de chaque poste (suivi des mises à jour)
+  `
+  ALTER TABLE postes ADD COLUMN version TEXT;
+  `,
+  // 11 : charges (dépenses), pertes (casse, péremption, vol), coffre
+  `
+  CREATE TABLE charges (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    heure TEXT NOT NULL DEFAULT (time('now','localtime')),
+    designation TEXT NOT NULL,
+    montant REAL NOT NULL,
+    type TEXT NOT NULL DEFAULT 'autre',        -- loyer | electricite | salaire | transport | achat_divers | autre
+    compte_id INTEGER REFERENCES comptes(id),  -- compte qui paie (caisse, banque)
+    session_id INTEGER REFERENCES sessions_caisse(id),
+    user_id INTEGER REFERENCES users(id),
+    note TEXT
+  );
+  CREATE INDEX idx_charges_date ON charges(date);
+  CREATE TABLE pertes (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    article_id INTEGER NOT NULL REFERENCES articles(id),
+    qte REAL NOT NULL,
+    cout REAL NOT NULL DEFAULT 0,              -- coût unitaire au moment de la perte
+    type TEXT NOT NULL DEFAULT 'casse',        -- casse | perime | vol | autre
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    session_id INTEGER REFERENCES sessions_caisse(id)
+  );
+  CREATE INDEX idx_pertes_date ON pertes(date);
+  CREATE TABLE coffre (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    heure TEXT NOT NULL DEFAULT (time('now','localtime')),
+    sens TEXT NOT NULL,                        -- E : entre au coffre, S : sort du coffre
+    montant REAL NOT NULL,
+    contrepartie TEXT NOT NULL DEFAULT 'autre',-- caisse : l'argent vient de / va vers le tiroir de la session ; autre : propriétaire, banque…
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    session_id INTEGER REFERENCES sessions_caisse(id)
+  );
+  CREATE INDEX idx_coffre_date ON coffre(date);
+  `,
+  // 12 : ticket en cours (reprise après coupure), carte de fidélité à code-barres, inventaires par sessions
+  `
+  CREATE TABLE ticket_en_cours (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    contenu TEXT NOT NULL,                      -- JSON : lignes, client, remise
+    maj TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  ALTER TABLE tiers ADD COLUMN carte TEXT;      -- carte de fidélité (code-barres)
+  CREATE UNIQUE INDEX idx_tiers_carte ON tiers(carte) WHERE carte IS NOT NULL AND carte <> '';
+
+  CREATE TABLE inventaires (
+    id INTEGER PRIMARY KEY,
+    ref TEXT NOT NULL,
+    date TEXT NOT NULL,
+    depot_id INTEGER REFERENCES depots(id),
+    statut TEXT NOT NULL DEFAULT 'ouvert',      -- ouvert | clos
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    clos_le TEXT,
+    resume TEXT                                 -- JSON : écarts à la clôture
+  );
+  CREATE TABLE inventaire_lignes (
+    id INTEGER PRIMARY KEY,
+    inventaire_id INTEGER NOT NULL REFERENCES inventaires(id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(id),
+    qte_comptee REAL NOT NULL DEFAULT 0,
+    qte_theorique REAL NOT NULL DEFAULT 0,      -- stock au moment du dernier comptage
+    maj TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (inventaire_id, article_id)
+  );
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES ('verificateur_prix', '1');
+  `,
 ];

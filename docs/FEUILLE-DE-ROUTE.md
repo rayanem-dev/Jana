@@ -69,3 +69,22 @@ Statut : **phases A à F codées et testées sous Linux** (reste : validation su
 - Installateur : fusibles, `server/*.js` embarqués, intégrité au démarrage (ne doit pas refuser un installateur sain).
 - Imprimante d'étiquettes (TSPL / ZPL) : pas de pilote brut, impression par le pilote Windows ; modèle à communiquer.
 - Réactivation / activation en ligne contre le vrai service de licences.
+
+## Demandes de novembre 2026 (propriétaire) : état
+| Demande | État |
+|---|---|
+| Alertes de stock persistantes, commande pré-remplie (fournisseur habituel, dernière quantité), report / désactivation | **Fait** (`core/reappro.js`) |
+| Produit inconnu saisi en caisse, récupéré par l'acheteur ; anti-doublon (suggestions, fusion qui corrige le stock) | **Fait** |
+| Réception liée à la commande (attendu / reçu / écart, motifs, reliquat, solde), facture, règles anti-fraude | **Fait** (`core/reception.js`) |
+| Journal d'audit (qui a fait quoi), dérogations tracées avec le nom du responsable | **Fait** (`core/audit.js`, Paramètres → Journal d'audit) |
+| Sauvegarde planifiée (heure réglable, rattrapage), FTP / FTPS, Internet (espace client), copies chiffrées, restauration depuis le serveur | **Fait** ; à valider sur Windows (DPAPI) et contre le vrai serveur Jana |
+| Import Excel / CSV : articles, clients, fournisseurs (aperçu, correspondance de colonnes, soldes de reprise) ; catalogue de démarrage | **Fait** |
+| Licence récupérée sur `jana.jawladev.com` (compte + mot de passe, `demo`/`demo`), nombre de postes dans la licence, démonstration pilotée par la licence (un seul installateur) | **Fait** : service dans `service/` (testé), côté application fait ; reste la mise en ligne (voir `docs/SERVICE.md`) |
+| Mises à jour automatiques (détection, téléchargement signé, redistribution aux postes, installation planifiée à minuit ou immédiate) | **Fait** |
+| État Z complet, charges, pertes, coffre ; inventaire ; reprise du ticket ; vérificateur de prix ; carte fidélité ; vente au poids / montant | **Fait** |
+| Migration directe depuis TechPOS, Logicom, Intellix, Cirta | **En attente d'échantillons** (base TechPOS remplie, bases Intellix et Cirta) ; en attendant : export Excel/CSV puis import |
+
+### Règles d'achat appliquées par défaut (réglables dans les paramètres)
+- Réception supérieure à la commande, produit non commandé, prix d'achat différent de plus de 10 %, facture différente de la réception : **validation d'un responsable** (identifiant + mot de passe), dérogation écrite au journal avec son nom. Un droit peut être accordé à un utilisateur précis (Paramètres → Utilisateurs).
+- Après validation : aucune suppression ; la correction d'un document validé est réservée à l'administrateur, **avec motif obligatoire**, et tracée.
+- Options : réception « à l'aveugle » (`reception_aveugle`), séparation des tâches (`reception_separation`), tolérance en % (`reception_tolerance_pct`), antidatage limité à N jours (`antidatage_jours`).

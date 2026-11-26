@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } from 'electron';
+import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -9,13 +10,18 @@ import { fileURLToPath } from 'node:url';
 import { ouvrirBase } from '../core/db.js';
 import { creerApi } from '../core/api.js';
 import { repondreDecouverte, chercherServeurs } from '../server/decouverte.js';
-import { sauvegarder as faireSauvegarde, listerSauvegardes, sauvegardeDuJourManquante } from '../core/sauvegarde.js';
+import { sauvegarder as faireSauvegarde, listerSauvegardes } from '../core/sauvegarde.js';
+import { chiffrer, dechiffrer } from '../core/chiffrement.js';
+import { sauvegardeDue, prochaineSauvegarde, heureValide } from '../core/planification.js';
+import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, etatInternet, envoyerInternet, listerInternet, telechargerInternet, purgerInternet } from './sauvegarde-distante.js';
 import { verifierIntegrite } from '../core/integrite.js';
 import { CLE_PUBLIQUE } from '../core/cle-publique.js';
-import { empreinteMachine } from '../core/licence.js';
+import { empreinteMachine, verifierLicence } from '../core/licence.js';
 import { amorcerDemo } from '../core/demo.js';
 import { creerGestionnaire } from './licence.js';
 import { creerHorsLigne } from './horsligne.js';
+import { creerMaj, heureProchaine } from './maj.js';
+import { spawn } from 'node:child_process';
 import { genererCertificat } from '../server/certificat.js';
 import { requeteEpinglee } from '../server/epingle.js';
 import { imprimerBrut, ecrirePort, lirePort, rendreHtml } from './materiel.js';
@@ -48,8 +54,20 @@ const INTROUVABLE = 'Serveur introuvable : vérifiez que le PC principal est all
 
 // Version d'essai : installateur à part (electron/mode.json), base en mémoire remise à zéro toutes les 20 minutes.
 const lireMode = () => { try { return JSON.parse(fs.readFileSync(path.join(dossier, 'mode.json'), 'utf8')).mode; } catch { return 'normal'; } };
-const essai = lireMode() === 'essai';
-const DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || 20 * 60e3;   // la variable n'agit qu'en développement
+let essai = lireMode() === 'essai';
+let licenceDemo = false;              // démonstration décidée par la licence (identifiant demo) : un seul installateur pour tout
+let DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || 20 * 60e3;   // la variable n'agit qu'en développement
+const fichierLicence = () => path.join(app.getPath('userData'), 'licence.json');
+/** La licence enregistrée sur ce PC est-elle une démonstration ? (durée tirée du jeton signé ; en test sans clé : marqueur local) */
+function demoParLicence() {
+  try {
+    const d = JSON.parse(fs.readFileSync(fichierLicence(), 'utf8'));
+    if (!CLE_PUBLIQUE) return d.demo_local ? { duree: 20 } : null;
+    if (!d.jeton) return null;
+    const c = verifierLicence(d.jeton, CLE_PUBLIQUE);
+    return c.demo && c.machine === empreinteMachine(idMachine()) ? { duree: Number(c.duree_demo_min) || 20 } : null;
+  } catch { return null; }
+}
 let essaiFin = 0;
 let gestionnaireLicence = null;
 
@@ -79,6 +97,7 @@ async function lancerPrincipal() {
   if (essai) return;
   gestionnaireLicence = creerGestionnaire({ dossier: app.getPath('userData'), api, cle: CLE_PUBLIQUE, machine: empreinteMachine(idMachine()), nomPc: os.hostname(), version: app.getVersion() });
   await gestionnaireLicence.tictac();
+  maj = creerMaj({ dossier: dossierMaj(), version: app.getVersion(), cle: CLE_PUBLIQUE, jeton: () => gestionnaireLicence?.jeton() || '', machine: empreinteMachine(idMachine()), canal: () => cfgMaj().canal });
   if (config.partage) { try { await demarrerReseau(config.port || 5174); } catch { /* l'onglet Réseau affiche l'état */ } }
 }
 
@@ -95,7 +114,7 @@ function installateurPublie() {
 }
 const identiteServeur = () => {
   const i = installateurPublie();
-  return { nom: api.installation_etat().magasin, version: app.getVersion(), empreinte: certificat().empreinte, installateur: i ? { version: i.version, sha256: i.sha256, taille: i.taille } : null };
+  return { nom: api.installation_etat().magasin, version: app.getVersion(), empreinte: certificat().empreinte, installateur: i ? { version: i.version, sha256: i.sha256, taille: i.taille } : null, maj_planifiee: maj?.etat().planifiee || null };
 };
 
 async function demarrerReseau(port) {
@@ -137,7 +156,7 @@ async function etatServeur() {
   try {
     const r = await requeteEpinglee({ url: `${config.serveur}/api/identite`, methode: 'GET', empreinte: config.empreinte, delai: 4000 });
     const d = JSON.parse(r.corps);
-    return { joignable: true, nom: d.nom || '', versionServeur: d.version || '', versionLocale: app.getVersion(), versionDifferente: !!d.version && d.version !== app.getVersion(), installateur: d.installateur || null };
+    return { joignable: true, nom: d.nom || '', versionServeur: d.version || '', versionLocale: app.getVersion(), versionDifferente: !!d.version && d.version !== app.getVersion(), installateur: d.installateur || null, planifiee: d.maj_planifiee || null };
   } catch (e) { return { joignable: false, versionLocale: app.getVersion(), erreur: messageReseau(e) }; }
 }
 
@@ -146,7 +165,24 @@ ipcMain.handle('hors_ligne_etat', async () => {
   const m = modulePoste(); await m.verifierRetour(); return m.etat();
 });
 ipcMain.handle('hors_ligne_acquitter', () => (config?.role === 'poste' ? modulePoste().acquitter() : false));
-ipcMain.handle('essai_etat', () => ({ essai, fin: essaiFin, duree: DUREE_ESSAI }));
+ipcMain.handle('essai_etat', () => ({ essai, fin: essaiFin, duree: DUREE_ESSAI, licence_demo: licenceDemo }));
+const apiVide = () => ({ _param: () => undefined, _param_ecrire() {}, _lic: {}, postes_liste: () => ({ utilises: 1 }) });
+const relancer = () => setTimeout(() => { app.relaunch(); app.exit(0); }, 500);
+/** Connexion avec un compte Jana, avant toute configuration : active la licence, ou relance Jana en mode démonstration. */
+ipcMain.handle('licence_compte', async (_e, { identifiant, mdp }) => {
+  if (essai && !licenceDemo) return { erreur: 'Indisponible dans cette version d\'essai' };
+  if (!CLE_PUBLIQUE) {   // version de test, sans protection : la démonstration est locale, tout autre compte est accepté sans vérification
+    if (String(identifiant).toLowerCase() === 'demo' && mdp === 'demo') { fs.mkdirSync(app.getPath('userData'), { recursive: true }); fs.writeFileSync(fichierLicence(), JSON.stringify({ demo_local: true })); relancer(); return { ok: true, demo: true }; }
+    return { ok: true, test: true };
+  }
+  const g = gestionnaireLicence || creerGestionnaire({ dossier: app.getPath('userData'), api: apiVide(), cle: CLE_PUBLIQUE, machine: empreinteMachine(idMachine()), nomPc: os.hostname(), version: app.getVersion() });
+  try { const r = await g.activerCompte({ identifiant, mdp }); if (r.demo) { relancer(); return { ok: true, demo: true }; } return { ok: true, etat: r.etat, places: r.places, expire: r.expire, client: r.client }; } catch (x) { return { erreur: x.message }; }
+});
+ipcMain.handle('demo_quitter', () => {
+  if (!licenceDemo) return { erreur: 'Pas en démonstration' };
+  try { const d = JSON.parse(fs.readFileSync(fichierLicence(), 'utf8')); delete d.jeton; delete d.demo_local; fs.writeFileSync(fichierLicence(), JSON.stringify(d)); } catch { /* aucun fichier */ }
+  relancer(); return { ok: true };
+});
 ipcMain.handle('licence_activer', async (_e, code) => {
   if (!estAdmin() || !gestionnaireLicence) return { erreur: 'À faire sur le PC principal, par un administrateur' };
   try { return { ok: await gestionnaireLicence.activer(code) }; } catch (e) { return { erreur: e.message }; }
@@ -219,19 +255,96 @@ ipcMain.handle('tester_serveur', async (_e, url) => {
 });
 
 // Mise à jour d'un poste : téléchargement depuis le serveur (pas d'Internet nécessaire), contrôle SHA-256, lancement.
+// ----- Mises à jour : le principal télécharge une fois ; les postes récupèrent depuis le principal (réseau local) -----
+let maj = null;
+const cfgMaj = () => ({ auto_verif: true, auto_telecharger: true, heure: '00:00', canal: 'stable', ...(config?.maj || {}) });
+const dossierMajPoste = () => path.join(app.getPath('userData'), 'mises-a-jour-poste');
+const fichierMajPoste = () => path.join(dossierMajPoste(), 'maj-poste.json');
+const lireMajPoste = () => { try { return JSON.parse(fs.readFileSync(fichierMajPoste(), 'utf8')); } catch { return {}; } };
+const ecrireMajPoste = (e) => { fs.mkdirSync(dossierMajPoste(), { recursive: true }); fs.writeFileSync(fichierMajPoste(), JSON.stringify(e)); };
+
+/** Lance l'installateur en silence puis quitte (NSIS relance Jana à la fin). En développement : simulation. */
+function lancerInstallateur(fichier) {
+  if (process.env.JANA_MAJ_SIMULER || !app.isPackaged) { console.log(`[mise à jour simulée] ${fichier}`); return { simule: true }; }
+  if (process.platform === 'win32') { spawn(fichier, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref(); setTimeout(() => app.quit(), 600); } else { void shell.openPath(fichier); setTimeout(() => app.quit(), 800); }
+  return { ok: true };
+}
+/** Principal : sauvegarde de sécurité, journal, puis installation. Les postes connectés sont prévenus par la planification partagée. */
+async function appliquerMajPrincipal() {
+  const f = maj?.fichier();
+  if (!maj || !f || !maj.etat().prete) return { erreur: 'Aucune mise à jour prête : téléchargez-la d\'abord' };
+  await executerSauvegarde({ manuelle: true });
+  try { api._journal(utilisateur || { login: 'système' }, 'mise_a_jour', { detail: { de: app.getVersion(), vers: maj.etat().version } }); } catch { /* ignoré */ }
+  maj.planifier(null);
+  return lancerInstallateur(f);
+}
+const etatMaj = () => {
+  const e = maj ? maj.etat() : { version_actuelle: app.getVersion(), disponible: false, prete: false, version: null, notes: '', planifiee: null, verifie_le: null, erreur: '', taille: 0 };
+  return { ...e, config: cfgMaj(), role: config?.role, postes: estPrincipal() && api ? api.postes_liste({}, { role: 'admin' }).postes.map((p) => ({ nom: p.nom, version: p.version, statut: p.statut, principal: p.principal })) : [] };
+};
+ipcMain.handle('maj_etat', () => etatMaj());
+ipcMain.handle('maj_verifier', async () => {
+  if (!estAdmin() || !maj) return { erreur: 'Accès refusé' };
+  try { await maj.verifier(); if (maj.etat().disponible && cfgMaj().auto_telecharger && !maj.etat().prete) await maj.telecharger(); } catch (x) { return { erreur: x.message }; }
+  return etatMaj();
+});
+ipcMain.handle('maj_telecharger', async () => { if (!estAdmin() || !maj) return { erreur: 'Accès refusé' }; try { await maj.telecharger(); } catch (x) { return { erreur: x.message }; } return etatMaj(); });
+ipcMain.handle('maj_planifier', (_e, { heure, annuler } = {}) => {
+  if (!estAdmin() || !maj) return { erreur: 'Accès refusé' };
+  try { maj.planifier(annuler ? null : heureProchaine(heure || cfgMaj().heure)); } catch (x) { return { erreur: x.message }; }
+  return etatMaj();
+});
+ipcMain.handle('maj_appliquer', async () => { if (!estAdmin()) return { erreur: 'Accès refusé' }; const r = await appliquerMajPrincipal(); return r.erreur ? r : { ...etatMaj(), ...r }; });
+ipcMain.handle('maj_config', (_e, c) => {
+  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  const n = { ...cfgMaj(), ...c };
+  try { heureProchaine(n.heure); } catch (x) { return { erreur: x.message }; }
+  if (!['stable', 'pilote'].includes(n.canal)) return { erreur: 'Canal inconnu' };
+  config.maj = n; ecrireConfig(); return etatMaj();
+});
+/** Tâche du principal (chaque minute) : vérification régulière (toutes les 6 h), téléchargement automatique, installation à l'heure planifiée. */
+async function tictacMaj() {
+  if (!maj || essai) return;
+  const c = cfgMaj(); const e = maj.etat();
+  if (c.auto_verif && (!e.verifie_le || Date.now() - Date.parse(e.verifie_le) > 6 * 3600e3)) {
+    try { await maj.verifier(); if (cfgMaj().auto_telecharger && maj.etat().disponible && !maj.etat().prete) await maj.telecharger(); } catch { /* hors ligne : on réessaiera */ }
+  }
+  if (maj.due()) await appliquerMajPrincipal();
+}
+
+// Poste : télécharge à l'avance la mise à jour depuis le principal, puis l'installe à l'heure planifiée (ou quand l'utilisateur le demande).
+async function telechargerMajDepuisServeur(e) {
+  const nom = `Jana-Setup-${e.installateur.version}.exe`; const f = path.join(dossierMajPoste(), nom);
+  const deja = lireMajPoste();
+  if (deja.fichier === nom && fs.existsSync(f) && deja.sha256 === e.installateur.sha256) return f;
+  fs.mkdirSync(dossierMajPoste(), { recursive: true });
+  const r = await requeteEpinglee({ url: `${config.serveur}/api/installateur`, methode: 'GET', empreinte: config.empreinte, fichier: f, delai: 15 * 60e3 });
+  if (r.statut !== 200 || r.sha256 !== e.installateur.sha256) { fs.rmSync(f, { force: true }); throw new Error('Fichier de mise à jour corrompu : réessayez.'); }
+  ecrireMajPoste({ ...lireMajPoste(), fichier: nom, sha256: r.sha256, version: e.installateur.version });
+  return f;
+}
+async function surveillerPoste() {
+  if (config?.role !== 'poste') return;
+  const m = lireMajPoste();
+  const e = await etatServeur();
+  if (e.joignable) {
+    if (e.versionDifferente && e.installateur) { try { await telechargerMajDepuisServeur(e); } catch { /* prochain essai */ } }
+    ecrireMajPoste({ ...lireMajPoste(), planifiee: e.planifiee || null });
+  }
+  const p = lireMajPoste();
+  // L'heure planifiée est passée (le serveur a pu s'arrêter pour se mettre à jour) : on installe ce qu'on a déjà téléchargé, si aucune vente n'est en attente d'envoi.
+  if (p.planifiee && Date.now() >= Date.parse(p.planifiee) && p.fichier && fs.existsSync(path.join(dossierMajPoste(), p.fichier)) && (!horsLigne || horsLigne.etat().en_attente === 0)) {
+    ecrireMajPoste({ ...p, planifiee: null });
+    lancerInstallateur(path.join(dossierMajPoste(), p.fichier));
+  }
+  void m;
+}
 ipcMain.handle('installer_mise_a_jour', async () => {
   if (config?.role !== 'poste') return { erreur: 'Réservé aux postes' };
   const e = await etatServeur();
   if (!e.joignable) return { erreur: e.erreur };
-  if (!e.installateur) return { erreur: 'Le serveur n\'a pas encore reçu la nouvelle version : demandez à l\'administrateur de la mettre à disposition (Paramètres → Réseau).' };
-  const f = path.join(os.tmpdir(), `Jana-Setup-${e.installateur.version}.exe`);
-  try {
-    const r = await requeteEpinglee({ url: `${config.serveur}/api/installateur`, methode: 'GET', empreinte: config.empreinte, fichier: f, delai: 15 * 60e3 });
-    if (r.statut !== 200 || r.sha256 !== e.installateur.sha256) { fs.rmSync(f, { force: true }); return { erreur: 'Fichier de mise à jour corrompu : réessayez.' }; }
-  } catch (x) { return { erreur: messageReseau(x) }; }
-  await shell.openPath(f);
-  setTimeout(() => app.quit(), 800);
-  return { ok: true };
+  if (!e.installateur) return { erreur: 'Le serveur n\'a pas encore reçu la nouvelle version : demandez à l\'administrateur de la télécharger (Paramètres → Mises à jour).' };
+  try { const f = await telechargerMajDepuisServeur(e); const r = lancerInstallateur(f); return { ok: true, ...r }; } catch (x) { return { erreur: x.message.includes('corrompu') ? x.message : messageReseau(x) }; }
 });
 // Principal : met l'installateur de la nouvelle version à disposition des postes.
 ipcMain.handle('installateur_publier', async () => {
@@ -240,7 +353,8 @@ ipcMain.handle('installateur_publier', async () => {
   if (r.canceled || !r.filePaths[0]) return { ok: false };
   const m = /(\d+\.\d+\.\d+)/.exec(path.basename(r.filePaths[0]));
   if (!m) return { erreur: 'Le nom du fichier doit contenir la version (ex. Jana-Setup-0.4.0.exe)' };
-  fs.rmSync(dossierMaj(), { recursive: true, force: true }); fs.mkdirSync(dossierMaj(), { recursive: true });
+  fs.mkdirSync(dossierMaj(), { recursive: true });
+  for (const x of fs.readdirSync(dossierMaj())) if (/^Jana-Setup-.*\.exe$/.test(x)) fs.rmSync(path.join(dossierMaj(), x), { force: true });
   const fichier = `Jana-Setup-${m[1]}.exe`;
   fs.copyFileSync(r.filePaths[0], path.join(dossierMaj(), fichier));
   const buf = fs.readFileSync(path.join(dossierMaj(), fichier));
@@ -249,55 +363,147 @@ ipcMain.handle('installateur_publier', async () => {
 });
 ipcMain.handle('installateur_etat', () => { const i = installateurPublie(); return i ? { version: i.version, taille: i.taille } : null; });
 
-// ----- Sauvegarde automatique quotidienne (30 copies) + copie dans un second dossier (autre disque, clé USB) -----
+// ----- Sauvegardes : heure planifiée (ex. 00:01), copie locale, second dossier, FTP / FTPS et Internet (chiffrés) -----
 const dossierSauv = () => path.join(app.getPath('userData'), 'sauvegardes');
 const dossierExtra = () => config?.sauvegarde?.dossier || '';
-let erreurSauvegarde = '';
-function sauvegardeAuto(force = false) {
-  if (!estPrincipal() || !db || essai) return;
-  erreurSauvegarde = '';
-  for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
-    try { if (force || sauvegardeDuJourManquante(d)) faireSauvegarde(db, d, { garder: 30 }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
+const fichierEtatSauv = () => path.join(app.getPath('userData'), 'sauvegarde-etat.json');
+const lireEtatSauv = () => { try { return JSON.parse(fs.readFileSync(fichierEtatSauv(), 'utf8')); } catch { return {}; } };
+const ecrireEtatSauv = (e) => fs.writeFileSync(fichierEtatSauv(), JSON.stringify(e, null, 1));
+const paramSauv = () => ({ heure: '00:01', garder: 30, ...(config?.sauvegarde || {}) });
+// Les secrets (mot de passe FTP, phrase de chiffrement) sont protégés par le système (Windows : DPAPI) quand il le permet.
+const protegerSecret = (x) => (safeStorage.isEncryptionAvailable() ? `enc:${safeStorage.encryptString(String(x)).toString('base64')}` : `clair:${x}`);
+const lireSecret = (x) => { if (!x) return ''; if (x.startsWith('enc:')) { try { return safeStorage.decryptString(Buffer.from(x.slice(4), 'base64')); } catch { return ''; } } return x.replace(/^clair:/, ''); };
+const cfgFtp = () => { const f = paramSauv().ftp || {}; return { ...f, mdp: lireSecret(f.mdp) }; };
+const cfgInternet = () => ({ jeton: gestionnaireLicence?.jeton() || '', machine: empreinteMachine(idMachine()) });
+const pad2 = (n) => String(n).padStart(2, '0');
+let sauvegardeEnCours = false;
+
+/** Fait toutes les sauvegardes prévues. Locale d'abord, puis (chiffrées) FTP et Internet si activées. Chaque destination est indépendante. */
+async function executerSauvegarde({ manuelle = false } = {}) {
+  if (!estPrincipal() || !db || essai || sauvegardeEnCours) return etatSauvegarde();
+  sauvegardeEnCours = true;
+  const p = paramSauv(); const maint = new Date(); const e = lireEtatSauv();
+  const res = {};
+  const essayer = async (cle, f) => { try { await f(); res[cle] = { ok: true, quand: new Date().toISOString() }; } catch (x) { res[cle] = { ok: false, quand: new Date().toISOString(), erreur: String(x.message || x).slice(0, 300) }; } };
+  let copie = null;
+  await essayer('local', async () => { copie = faireSauvegarde(db, dossierSauv(), { garder: p.garder, manuelle }); });
+  if (dossierExtra()) await essayer('dossier', async () => { faireSauvegarde(db, dossierExtra(), { garder: p.garder, manuelle }); });
+  const phrase = lireSecret(p.phrase);
+  const nom = `jana-${maint.getFullYear()}-${pad2(maint.getMonth() + 1)}-${pad2(maint.getDate())}${manuelle ? `-${pad2(maint.getHours())}${pad2(maint.getMinutes())}${pad2(maint.getSeconds())}` : ''}.jbk`;
+  if (copie && (p.ftp?.actif || p.internet?.actif)) {
+    const enc = path.join(os.tmpdir(), nom);
+    try {
+      if (!phrase) throw new Error('Phrase de chiffrement non définie');
+      fs.writeFileSync(enc, chiffrer(fs.readFileSync(copie), phrase));
+      if (p.ftp?.actif) await essayer('ftp', async () => { await envoyerFtp(cfgFtp(), enc, nom); await purgerFtp(cfgFtp(), p.garder); });
+      if (p.internet?.actif) await essayer('internet', async () => { if (!CLE_PUBLIQUE || !cfgInternet().jeton) throw new Error('La sauvegarde Internet demande une licence activée'); await envoyerInternet(cfgInternet(), enc, nom); await purgerInternet(cfgInternet(), p.garder); });
+    } catch (x) { for (const k of ['ftp', 'internet']) if (p[k]?.actif && !res[k]) res[k] = { ok: false, quand: new Date().toISOString(), erreur: x.message }; }
+    finally { fs.rmSync(enc, { force: true }); }
   }
+  const echec = Object.entries(res).filter(([, v]) => !v.ok);
+  ecrireEtatSauv({ ...e, ...res, derniere_ok: res.local?.ok ? new Date().toISOString() : e.derniere_ok });
+  try { api._journal({ login: 'système' }, echec.length ? 'sauvegarde_echec' : 'sauvegarde', { detail: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, v.ok ? 'ok' : v.erreur])) }); } catch { /* base fermée */ }
+  sauvegardeEnCours = false;
+  return etatSauvegarde();
 }
-// Tâches périodiques du PC principal : sauvegarde du jour, vérification de la licence (toutes les heures).
+/** Appelée toutes les 30 s : déclenche la sauvegarde quand l'heure prévue est passée (rattrapage si le PC était éteint). */
+function verifierSauvegarde() {
+  if (!estPrincipal() || !db || essai) return;
+  const p = paramSauv();
+  if (heureValide(p.heure) && sauvegardeDue({ heure: p.heure, derniere: lireEtatSauv().derniere_ok })) void executerSauvegarde();
+}
+// Tâches périodiques du PC principal : sauvegarde planifiée (toutes les 30 s on vérifie l'heure), licence (toutes les heures).
 let tachesDemarrees = false;
 function demarrerTaches() {
   if (tachesDemarrees) return; tachesDemarrees = true;
-  sauvegardeAuto();
-  setInterval(() => { sauvegardeAuto(); void gestionnaireLicence?.tictac(); }, 3600e3).unref();
+  verifierSauvegarde();
+  setInterval(verifierSauvegarde, 30e3).unref();
+  setInterval(() => { void gestionnaireLicence?.tictac(); }, 3600e3).unref();
+  setTimeout(() => void tictacMaj(), 20e3).unref();
+  setInterval(() => void tictacMaj(), 60e3).unref();
 }
-const etatSauvegarde = () => ({ dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [], erreur: erreurSauvegarde });
-ipcMain.handle('sauvegarde_etat', () => (estAdmin() && !essai ? etatSauvegarde() : { erreur: 'Accès refusé' }));
-ipcMain.handle('sauvegarde_maintenant', () => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
-  erreurSauvegarde = '';
-  for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
-    try { faireSauvegarde(db, d, { garder: 30, manuelle: true }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
-  }
+const etatSauvegarde = () => {
+  const p = paramSauv(); const e = lireEtatSauv();
+  return {
+    dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [],
+    erreur: Object.values(e).filter((v) => v && v.ok === false).map((v) => v.erreur).join(' · '), enCours: sauvegardeEnCours,
+    plan: { heure: p.heure, garder: p.garder, prochaine: heureValide(p.heure) ? prochaineSauvegarde({ heure: p.heure, derniere: e.derniere_ok }).toISOString() : null, derniere: e.derniere_ok || null },
+    ftp: { actif: !!p.ftp?.actif, protocole: p.ftp?.protocole || 'ftp', hote: p.ftp?.hote || '', port: p.ftp?.port || '', utilisateur: p.ftp?.utilisateur || '', dossier: p.ftp?.dossier || '', certificat_auto_signe: !!p.ftp?.certificat_auto_signe, a_mdp: !!p.ftp?.mdp },
+    internet: { actif: !!p.internet?.actif, licence: !!CLE_PUBLIQUE },
+    phrase_definie: !!p.phrase, secrets_proteges: safeStorage.isEncryptionAvailable(),
+    resultats: { local: e.local || null, dossier: e.dossier || null, ftp: e.ftp || null, internet: e.internet || null },
+  };
+};
+const accesAdmin = () => estAdmin() && !essai;
+ipcMain.handle('sauvegarde_etat', () => (accesAdmin() ? etatSauvegarde() : { erreur: 'Accès refusé' }));
+ipcMain.handle('sauvegarde_maintenant', async () => (accesAdmin() ? executerSauvegarde({ manuelle: true }) : { erreur: 'Accès refusé' }));
+ipcMain.handle('sauvegarde_config_ecrire', (_e, c) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const p = paramSauv();
+  if (c.heure !== undefined) { if (!heureValide(c.heure)) return { erreur: 'Heure invalide (HH:MM)' }; p.heure = c.heure; }
+  if (c.garder !== undefined) { const g = Number(c.garder); if (!(g >= 1 && g <= 365)) return { erreur: 'Nombre de copies : entre 1 et 365' }; p.garder = g; }
+  if (c.ftp) { const f = { ...(p.ftp || {}), ...c.ftp }; if (c.ftp.mdp) f.mdp = protegerSecret(c.ftp.mdp); else if (c.ftp.mdp === undefined || c.ftp.mdp === '') f.mdp = p.ftp?.mdp; p.ftp = f; }
+  if (c.internet) p.internet = { ...(p.internet || {}), ...c.internet };
+  if (c.phrase) { if (String(c.phrase).length < 8) return { erreur: 'Phrase de chiffrement : 8 caractères au moins' }; p.phrase = protegerSecret(c.phrase); }
+  if ((p.ftp?.actif || p.internet?.actif) && !p.phrase) return { erreur: 'Choisissez une phrase de chiffrement avant d\'activer une sauvegarde distante' };
+  config.sauvegarde = p; ecrireConfig();
   return etatSauvegarde();
+});
+ipcMain.handle('sauvegarde_tester_ftp', async (_e, c) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  try { await testerFtp({ ...cfgFtp(), ...c, mdp: c?.mdp || cfgFtp().mdp }); return { ok: true }; } catch (x) { return { erreur: `Connexion impossible : ${x.message}` }; }
+});
+ipcMain.handle('sauvegarde_internet_etat', async () => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  try { return { ok: await etatInternet(cfgInternet()) }; } catch (x) { return { erreur: x.message }; }
 });
 ipcMain.handle('sauvegarde_dossier', async (_e, effacer) => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
-  if (effacer) { delete config.sauvegarde; ecrireConfig(); return etatSauvegarde(); }
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  if (effacer) { const p = paramSauv(); delete p.dossier; config.sauvegarde = p; ecrireConfig(); return etatSauvegarde(); }
   const r = await dialog.showOpenDialog(fenetre, { properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return etatSauvegarde();
-  config.sauvegarde = { dossier: r.filePaths[0] }; ecrireConfig();
-  sauvegardeAuto(true);
-  return etatSauvegarde();
+  config.sauvegarde = { ...paramSauv(), dossier: r.filePaths[0] }; ecrireConfig();
+  return executerSauvegarde();
 });
-ipcMain.handle('sauvegarde_restaurer', async (_e, { fichier, extra }) => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
-  const d = extra ? dossierExtra() : dossierSauv();
-  const src = path.join(d, path.basename(String(fichier || '')));
-  if (!d || !listerSauvegardes(d).some((x) => x.fichier === path.basename(src))) return { erreur: 'Sauvegarde introuvable' };
-  faireSauvegarde(db, dossierSauv(), { garder: 30, manuelle: true });      // filet de sécurité avant de remplacer
+
+/** Remplace la base par un fichier de sauvegarde (copie de sécurité d'abord), puis relance Jana. */
+async function appliquerRestauration(src) {
+  faireSauvegarde(db, dossierSauv(), { garder: paramSauv().garder, manuelle: true });      // filet de sécurité avant de remplacer
+  try { api._journal(utilisateur, 'restauration', { detail: { source: path.basename(src) } }); } catch { /* ignoré */ }
   await arreterReseau();
   db.close();
   for (const suf of ['', '-wal', '-shm']) fs.rmSync(fichierBase() + suf, { force: true });
   fs.copyFileSync(src, fichierBase());
   app.relaunch(); app.exit(0);
+}
+ipcMain.handle('sauvegarde_restaurer', async (_e, { fichier, extra }) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const d = extra ? dossierExtra() : dossierSauv();
+  const src = path.join(d, path.basename(String(fichier || '')));
+  if (!d || !listerSauvegardes(d).some((x) => x.fichier === path.basename(src))) return { erreur: 'Sauvegarde introuvable' };
+  await appliquerRestauration(src);
   return { ok: true };
+});
+// Restauration depuis le serveur FTP ou Internet (copies chiffrées) : liste, puis téléchargement, déchiffrement, contrôle, remplacement.
+ipcMain.handle('sauvegarde_distante_liste', async (_e, source) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  try { return { ok: source === 'internet' ? await listerInternet(cfgInternet()) : await listerFtp(cfgFtp()) }; } catch (x) { return { erreur: x.message }; }
+});
+ipcMain.handle('sauvegarde_distante_restaurer', async (_e, { source, nom, phrase }) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const dl = path.join(os.tmpdir(), `jana-restaure-${Date.now()}`);
+  try {
+    if (source === 'internet') await telechargerInternet(cfgInternet(), nom, dl); else await telechargerFtp(cfgFtp(), nom, dl);
+    const clair = dechiffrer(fs.readFileSync(dl), phrase || lireSecret(paramSauv().phrase));
+    fs.writeFileSync(`${dl}.db`, clair);
+    const test = new DatabaseSync(`${dl}.db`);
+    try {
+      if (test.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('La sauvegarde est corrompue');
+      test.prepare('SELECT COUNT(*) FROM users').get();
+    } finally { test.close(); }
+    await appliquerRestauration(`${dl}.db`);
+    return { ok: true };
+  } catch (x) { return { erreur: x.message }; } finally { fs.rmSync(dl, { force: true }); }
 });
 
 ipcMain.handle('sauvegarder', async () => {
@@ -422,6 +628,7 @@ app.whenReady().then(async () => {
     try { ecarts = verifierIntegrite(path.join(dossier, '..'), JSON.parse(fs.readFileSync(path.join(dossier, 'integrite.json'), 'utf8'))); } catch { /* ecarts garde la valeur d'erreur */ }
     if (ecarts.length) { dialog.showErrorBox('Jana', 'Les fichiers de l\'application ont été modifiés ou sont incomplets. Réinstallez Jana.'); app.exit(1); return; }
   }
+  if (!essai) { const dm = demoParLicence(); if (dm) { essai = true; licenceDemo = true; DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || dm.duree * 60e3; } }
   if (essai) {
     config = { role: 'principal', partage: false };
     await lancerPrincipal();
@@ -437,6 +644,7 @@ app.whenReady().then(async () => {
   // Installation d'une ancienne version : la base existe déjà, ce PC est le principal.
   if (!config && fs.existsSync(fichierBase())) { config = { role: 'principal', port: 5174, partage: false }; ecrireConfig(); }
   if (config?.role === 'principal') { await lancerPrincipal(); demarrerTaches(); }
+  if (config?.role === 'poste') { setInterval(() => void surveillerPoste(), 60e3).unref(); setTimeout(() => void surveillerPoste(), 15e3).unref(); }
   creerFenetre();
 });
 app.on('window-all-closed', () => { arreterReseau(); app.quit(); });

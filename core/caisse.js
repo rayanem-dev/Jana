@@ -155,9 +155,14 @@ export function creerCaisse(db, api, o) {
         parMode[r.mode] = arrondi((parMode[r.mode] || 0) + (r.sens === 'E' ? r.m : -r.m));
       }
       const especes = parMode.E || 0;
+      // Dépenses payées par le tiroir, argent déposé au coffre ou repris au coffre pendant la session.
+      const depenses = un('SELECT COALESCE(SUM(montant),0) AS m FROM charges WHERE session_id = ? AND compte_id = ?', id, s.compte_id).m;
+      const cof = Object.fromEntries(q("SELECT sens, COALESCE(SUM(montant),0) AS m FROM coffre WHERE session_id = ? AND contrepartie = 'caisse' GROUP BY sens", id).map((r) => [r.sens, r.m]));
+      const versCoffre = cof.E || 0; const depuisCoffre = cof.S || 0;
       return {
         ...s, tickets: tk.n, annulations: av.n, ca_ttc: arrondi(tk.m - av.m), par_mode: parMode,
-        especes_attendues: arrondi(s.fond + especes), ouverte: !s.clos_le,
+        charges: arrondi(depenses), coffre_vers: arrondi(versCoffre), coffre_depuis: arrondi(depuisCoffre),
+        especes_attendues: arrondi(s.fond + especes - depenses - versCoffre + depuisCoffre), ouverte: !s.clos_le,
       };
     },
     pos_cloturer({ especes_comptees }, user) {

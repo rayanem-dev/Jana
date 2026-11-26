@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
-import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule } from '../ui';
+import ImportArticles from './ImportArticles';
+import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule, demander } from '../ui';
 
 export type Article = { id?: number; code: string; designation_fr: string; [k: string]: any };
 type Famille = { id: number; nom_fr: string; parent_id: number | null; commission: number };
@@ -16,6 +17,7 @@ export default function Articles() {
   const lots = useModule('lots'); const series = useModule('series'); const kits = useModule('kits'); const imp = useModule('import');
   const [rech, setRech] = useState('');
   const [liste, recharger, err] = useCharge<Article[]>(() => appel('articles_liste', { recherche: rech }), [rech], []);
+  const [importer, setImport] = useState(false);
   const [familles, rechF] = useCharge<Famille[]>(() => appel('familles_liste'), [], []);
   const [marques, rechM] = useCharge<{ id: number; nom: string }[]>(() => appel('marques_liste'), [], []);
   const [tvas] = useCharge<{ id: number; libelle: string }[]>(() => appel('tva_liste'), [], []);
@@ -53,7 +55,7 @@ export default function Articles() {
     try { await appel('articles_supprimer', { id: edit.id }); setEdit(null); recharger(); } catch (x) { setE(msg(x)); }
   };
   const nouveau = async (cle: 'famille' | 'marque') => {
-    const nom = prompt(cle === 'famille' ? t('famille') : t('marque'));
+    const nom = await demander(cle === 'famille' ? t('famille') : t('marque'));
     if (!nom) return;
     if (cle === 'famille') { const f = await appel('familles_enregistrer', { nom_fr: nom }); rechF(); set('famille_id', f.id); } else { const m = await appel('marques_enregistrer', { nom }); rechM(); set('marque_id', m.id); }
   };
@@ -65,7 +67,7 @@ export default function Articles() {
       <div className="entete">
         <h1>{t('articles')}</h1>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin"><button onClick={() => setGererFamilles(true)}>{t('familles')}</button><button className="primaire" onClick={() => ouvrir(vide())}>+ {t('nouveau')}</button></div>
+        <div className="fin"><button onClick={() => setImport(true)}>{t('imp_titre')}</button><button onClick={() => setGererFamilles(true)}>{t('familles')}</button><button className="primaire" onClick={() => ouvrir(vide())}>+ {t('nouveau')}</button></div>
       </div>
       <Erreur texte={err} />
       <Table<Article> lignes={liste} onClick={ouvrir} cols={[
@@ -184,6 +186,7 @@ export default function Articles() {
           </div>
         </Modal>
       )}
+      {importer && <ImportArticles onClose={() => setImport(false)} onFait={() => { recharger(); rechF(); }} />}
       {gererFamilles && <GestionFamilles familles={familles} onClose={() => { setGererFamilles(false); rechF(); }} />}
     </>
   );
@@ -195,7 +198,7 @@ function GestionFamilles({ familles, onClose }: { familles: Famille[]; onClose: 
   const [e, setE] = useState('');
   const maj = (id: number, patch: Partial<Famille>) => setListe(liste.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   const sauver = async (f: Famille) => { try { await appel('familles_enregistrer', f); setE(''); } catch (x) { setE(msg(x)); } };
-  const ajouter = async () => { const nom = prompt(t('famille')); if (nom) { try { const f = await appel<Famille>('familles_enregistrer', { nom_fr: nom }); setListe([...liste, f]); } catch (x) { setE(msg(x)); } } };
+  const ajouter = async () => { const nom = await demander(t('famille')); if (nom) { try { const f = await appel<Famille>('familles_enregistrer', { nom_fr: nom }); setListe([...liste, f]); } catch (x) { setE(msg(x)); } } };
   return (
     <Modal large titre={t('familles')} onClose={onClose}>
       <Erreur texte={e} />

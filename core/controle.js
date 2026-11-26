@@ -6,7 +6,7 @@ const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const plusJours = (date, n) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const ecartJours = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
-export const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures'];
+export const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures', 'reception_excedent', 'reception_hors_commande', 'prix_achat_ecart', 'facture_ecart', 'antidater'];
 export const MODULES = ['ventes', 'achats', 'caisse', 'stock', 'tresorerie', 'fidelite', 'promotions', 'balance', 'echeancier', 'marges', 'lots', 'series', 'kits', 'import', 'compta', 'etiquettes', 'reseau'];
 
 export function creerControle(db, api, o) {

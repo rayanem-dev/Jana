@@ -19,7 +19,7 @@ export function creerPostes(db, api, o) {
     },
 
     /** Appelé à chaque connexion d'un poste : attribue, retrouve ou remplace une place, ou refuse avec un message clair. */
-    _poste_connexion({ id, nom, ip }) {
+    _poste_connexion({ id, nom, ip, version = null }) {
       id = String(id || '').slice(0, 64); nom = String(nom || 'Poste').slice(0, 60);
       if (!id) erreur('Poste non identifié');
       const places = api._lic.places;
@@ -28,14 +28,14 @@ export function creerPostes(db, api, o) {
         const now = Date.now();
         const ex = un('SELECT * FROM postes WHERE id = ?', id);
         if (ex?.statut === 'actif') {
-          run('UPDATE postes SET derniere = ?, ip = ?, nom = ? WHERE id = ?', iso(now), ip || null, nom, id);
+          run('UPDATE postes SET derniere = ?, ip = ?, nom = ?, version = ? WHERE id = ?', iso(now), ip || null, nom, version, id);
           return un('SELECT * FROM postes WHERE id = ?', id);
         }
         if (ex?.statut === 'attente') return { refus: 'Ce poste attend l\'approbation de l\'administrateur (Paramètres → Réseau).' };
         // Même nom d'ordinateur (réinstallation, nouveau disque) : le PC reprend sa propre place.
         const meme = un("SELECT * FROM postes WHERE nom = ? AND id <> ? AND statut = 'actif' AND principal = 0", nom, id);
         if (meme && !ex) {
-          run('UPDATE postes SET id = ?, ip = ?, derniere = ? WHERE id = ?', id, ip || null, iso(now), meme.id);
+          run('UPDATE postes SET id = ?, ip = ?, derniere = ?, version = ? WHERE id = ?', id, ip || null, iso(now), version, meme.id);
           journal('retour', nom, 'Ce PC reprend sa place (même nom d\'ordinateur)');
           return un('SELECT * FROM postes WHERE id = ?', id);
         }
@@ -49,8 +49,8 @@ export function creerPostes(db, api, o) {
           }
         }
         const statut = auto ? 'actif' : 'attente';
-        if (ex) run('UPDATE postes SET statut = ?, nom = ?, ip = ?, derniere = ?, remplace_par = NULL WHERE id = ?', statut, nom, ip || null, iso(now), id);
-        else run('INSERT INTO postes (id, nom, ip, statut, premiere, derniere) VALUES (?,?,?,?,?,?)', id, nom, ip || null, statut, iso(now), iso(now));
+        if (ex) run('UPDATE postes SET statut = ?, nom = ?, ip = ?, derniere = ?, version = ?, remplace_par = NULL WHERE id = ?', statut, nom, ip || null, iso(now), version, id);
+        else run('INSERT INTO postes (id, nom, ip, statut, premiere, derniere, version) VALUES (?,?,?,?,?,?,?)', id, nom, ip || null, statut, iso(now), iso(now), version);
         if (remplace) {
           run("UPDATE postes SET statut = 'remplace', remplace_par = ? WHERE id = ?", nom, remplace.id);
           journal('remplacement', nom, `Remplace ${remplace.nom} (absent depuis le ${remplace.derniere.slice(0, 16).replace('T', ' ')})`);
@@ -75,15 +75,16 @@ export function creerPostes(db, api, o) {
       autoriser(user, 'parametres');
       const now = Date.now();
       const postes = q('SELECT * FROM postes ORDER BY principal DESC, premiere').map((p) => ({ ...p, connecte: p.statut === 'actif' && now - new Date(p.derniere).getTime() < 3 * 60e3, absent_h: Math.round((now - new Date(p.derniere).getTime()) / H * 10) / 10 }));
-      return { places: api._lic.places, utilises: actifs(), delai_h: delaiH(), auto: String(params().postes_auto) !== '0', navigateur: String(params().acces_navigateur) !== '0', postes };
+      return { places: api._lic.places, utilises: actifs(), delai_h: delaiH(), auto: String(params().postes_auto) !== '0', navigateur: String(params().acces_navigateur) !== '0', verificateur: String(params().verificateur_prix) !== '0', postes };
     },
     postes_journal({ limite = 100 }, user) { autoriser(user, 'parametres'); return q('SELECT * FROM postes_journal ORDER BY id DESC LIMIT ?', Math.min(500, Number(limite) || 100)); },
-    postes_reglages({ delai_h, auto, navigateur }, user) {
+    postes_reglages({ delai_h, auto, navigateur, verificateur }, user) {
       autoriser(user, 'parametres', true);
       const ecrire = (k, v) => run('INSERT INTO parametres (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', k, String(v));
       if (delai_h !== undefined) { const d = Number(delai_h); if (!(d >= 1 && d <= 72)) erreur('Délai : entre 1 et 72 heures'); ecrire('postes_delai_h', d); }
       if (auto !== undefined) ecrire('postes_auto', auto ? 1 : 0);
       if (navigateur !== undefined) ecrire('acces_navigateur', navigateur ? 1 : 0);
+      if (verificateur !== undefined) ecrire('verificateur_prix', verificateur ? 1 : 0);
       return api.postes_liste({}, user);
     },
     poste_liberer({ id }, user) {

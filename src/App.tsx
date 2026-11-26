@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel, type Demarrage } from './api';
-import Assistant, { Marque, MiseAJour } from './Assistant';
+import Assistant, { Marque, MiseAJour, SelecteurLangue } from './Assistant';
 import Bandeau, { CompteARebours, useEssai } from './Bandeau';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
@@ -69,9 +69,10 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
   return (
     <div className="connexion">
       <form onSubmit={entrer}>
+        <SelecteurLangue />
         <Marque grand />
         <p className="slogan">{t('slogan')}</p>
-        {essai && <><CompteARebours reste={essai.reste} /><p className="doux petit">{t('essai_acces')}</p></>}
+        {essai && <><CompteARebours reste={essai.reste} licenceDemo={essai.licenceDemo} /><p className="doux petit">{t('essai_acces')}</p></>}
         <Erreur texte={e} />
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>

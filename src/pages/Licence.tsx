@@ -10,7 +10,7 @@ export default function LicencePage() {
   const t = useT();
   const [l, setL] = useState<Licence | null>(null);
   const [machine, setMachine] = useState<{ machine: string; protegee: boolean } | null>(null);
-  const [code, setCode] = useState('');
+  const [compte, setCompte] = useState({ identifiant: '', mdp: '' });
   const [e, setE] = useState('');
   const [attente, setAttente] = useState(false);
   const charger = useCallback(() => { appel<Licence>('licence_etat').then(setL).catch((x) => setE(msg(x))); if (estBureau()) void window.gc!.licence.machine().then(setMachine); }, []);
@@ -33,9 +33,10 @@ export default function LicencePage() {
       {machine?.protegee && (
         <>
           <div className="grille-form" style={{ maxWidth: 560 }}>
-            <Champ label={t('lic_code')}><input dir="ltr" value={code} onChange={(ev) => setCode(ev.target.value)} placeholder="XXXX-XXXX-XXXX" /></Champ>
+            <Champ label={t('ac_identifiant')}><input dir="ltr" value={compte.identifiant} onChange={(ev) => setCompte({ ...compte, identifiant: ev.target.value })} autoComplete="username" /></Champ>
+            <Champ label={t('mdp')}><input type="password" value={compte.mdp} onChange={(ev) => setCompte({ ...compte, mdp: ev.target.value })} autoComplete="current-password" /></Champ>
             <div className="actions-ligne">
-              <button className="primaire" disabled={!code.trim() || attente} onClick={() => agir(() => window.gc!.licence.activer(code))}>{t('lic_activer')}</button>
+              <button className="primaire" disabled={!compte.identifiant.trim() || !compte.mdp || attente} onClick={async () => { setE(''); setAttente(true); const r = await window.gc!.licence.compte(compte); setAttente(false); if (r.erreur) setE(r.erreur); else { setCompte({ identifiant: '', mdp: '' }); charger(); } }}>{t('lic_activer')}</button>
               <button disabled={attente} onClick={() => agir(() => window.gc!.licence.verifier())}>{t('lic_verifier')}</button>
             </div>
           </div>

@@ -47,6 +47,8 @@ export function etatLicence({ cle, jeton, machine, maintenant, derniereVerif = 0
   try { c = verifierLicence(jeton, cle); } catch (e) { return { etat: 'invalide', places: 1, bloquee: true, message: e.message }; }
   const base = { places: Number(c.places) || 1, expire: c.expire || null, client: c.client || '', licence_id: c.id };
   if (c.machine && c.machine !== machine) return { ...base, etat: 'autre_machine', bloquee: true, message: 'Cette licence est liée à un autre PC : demandez sa réactivation.' };
+  // Démonstration : session limitée dans le temps, décidée par le service (identifiant demo / demo) ; la durée est portée par la licence.
+  if (c.demo) return { ...base, etat: 'demo', demo: true, duree_demo_min: Number(c.duree_demo_min) || 20, places: 1, bloquee: false, message: '' };
   if (revoquee) return { ...base, etat: 'revoquee', bloquee: true, message: 'Cette licence a été désactivée. Contactez JawlaDev.' };
   if (c.expire && new Date(`${c.expire}T23:59:59`).getTime() < maintenant) return { ...base, etat: 'expiree', bloquee: true, message: `Licence expirée le ${c.expire} : renouvelez l'abonnement.` };
   const tol = Number(c.tolerance_j) || toleranceJ;
@@ -54,4 +56,12 @@ export function etatLicence({ cle, jeton, machine, maintenant, derniereVerif = 0
   if (age > tol) return { ...base, etat: 'verification_requise', bloquee: true, message: `Aucune vérification en ligne depuis ${Math.floor(age)} jours : connectez ce PC à Internet.` };
   if (age > 1.5) return { ...base, etat: 'tolerance', bloquee: false, jours_restants: Math.max(0, Math.ceil(tol - age)), message: `Vérification en ligne en retard : encore ${Math.max(0, Math.ceil(tol - age))} jour(s) de tolérance.` };
   return { ...base, etat: 'active', bloquee: false, message: '' };
+}
+
+/** Signature d'une mise à jour : le service signe « jana-maj | version | sha256 » ; Jana refuse tout installateur dont la signature ne correspond pas. */
+export function signerMiseAJour({ version, sha256 }, cleSecretePem) {
+  return b64(sign(null, Buffer.from(`jana-maj|${version}|${sha256}`), createPrivateKey(cleSecretePem)));
+}
+export function verifierSignatureMiseAJour({ version, sha256, signature }, clePubliquePem) {
+  try { return verify(null, Buffer.from(`jana-maj|${version}|${sha256}`), createPublicKey(clePubliquePem), Buffer.from(String(signature || ''), 'base64url')); } catch { return false; }
 }

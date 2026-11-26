@@ -1,7 +1,8 @@
+import ImportArticles from './ImportArticles';
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
-import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, useCharge, useModule } from '../ui';
+import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, useCharge, useModule, demander } from '../ui';
 
 export type Tiers = { id?: number; code: string; type: string; nom_fr: string; [k: string]: any };
 type Ligne = { date: string; libelle: string; debit: number; credit: number; solde: number };
@@ -15,6 +16,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
   const [groupes, rechG] = useCharge<{ id: number; nom: string }[]>(() => appel('groupes_liste'), [], []);
   const [specs, rechS] = useCharge<{ id: number; nom: string }[]>(() => appel('specialites_liste'), [], []);
   const [edit, setEdit] = useState<Tiers | null>(null);
+  const [importer, setImporter] = useState(false);
   const [onglet, setOnglet] = useState('identite');
   const [releve, setReleve] = useState<Ligne[] | null>(null);
   const [e, setE] = useState('');
@@ -32,7 +34,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
     try { await appel('tiers_supprimer', { id: edit.id }); setEdit(null); recharger(); } catch (x) { setE(msg(x)); }
   };
   const ajouterRef = async (methode: 'groupes_enregistrer' | 'specialites_enregistrer', cle: string) => {
-    const nom = prompt(cle === 'groupe_id' ? t('groupe') : t('specialite'));
+    const nom = await demander(cle === 'groupe_id' ? t('groupe') : t('specialite'));
     if (nom) { const r = await appel(methode, { nom }); (methode === 'groupes_enregistrer' ? rechG : rechS)(); set(cle, r.id); }
   };
   const selectRef = (cle: string, items: { id: number; nom: string }[], methode: 'groupes_enregistrer' | 'specialites_enregistrer') => (
@@ -48,7 +50,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
       <div className="entete">
         <h1>{titres[genre]}</h1>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin"><button className="primaire" onClick={() => { setE(''); setOnglet('identite'); setEdit(vide()); }}>+ {t('nouveau')}</button></div>
+        <div className="fin">{genre !== 'X' && <button onClick={() => setImporter(true)}>{t('imp_titre_tiers')}</button>}<button className="primaire" onClick={() => { setE(''); setOnglet('identite'); setEdit(vide()); }}>+ {t('nouveau')}</button></div>
       </div>
       <Erreur texte={err} />
       <Table<Tiers> lignes={liste} onClick={(x) => { setE(''); setOnglet('identite'); setEdit(x); }} cols={[
@@ -57,6 +59,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
         ...(genre === 'X' ? [{ titre: t('points_tiers'), num: true, rendu: (x: Tiers) => (x.type === 'K' ? x.points : '') }] : [{ titre: t('solde'), num: true, rendu: (x: Tiers) => <span className={(x.solde ?? 0) > 0 ? 'neg' : ''}>{fmt(x.solde)}</span> }]),
         { titre: t('statut'), rendu: (x) => (x.bloque ? <span className="etiquette alerte">{t('bloque')}</span> : '') },
       ]} />
+      {importer && genre !== 'X' && <ImportArticles mode="tiers" type={genre} onClose={() => setImporter(false)} onFait={() => recharger()} />}
       {edit && (
         <Modal large titre={edit.id ? edit.nom_fr : t('nouveau')} onClose={() => setEdit(null)}>
           <Erreur texte={e} />
@@ -64,6 +67,12 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
           {onglet === 'identite' && (
             <div className="grille">
               <Champ label={t('code')}>{txt('code')}</Champ>
+              {genre === 'C' && (
+                <Champ label={t('carte_fid_cb')}>
+                  <div className="actions-ligne"><input dir="ltr" value={edit.carte ?? ''} onChange={(ev) => set('carte', ev.target.value)} placeholder={t('carte_fid_aide')} />
+                    {edit.id && !edit.carte && <button type="button" onClick={async () => { try { const r = await appel<{ carte: string }>('tiers_carte_generer', { id: edit.id }); set('carte', r.carte); } catch (x) { setE(msg(x)); } }}>{t('carte_generer')}</button>}</div>
+                </Champ>
+              )}
               <Champ label={t('type')}>
                 <select value={edit.type} onChange={(ev) => set('type', ev.target.value)}>
                   {(genre === 'X' ? TYPES_X : ['C', 'F', 'CF']).map((x) => <option key={x} value={x}>{nomType(x)}</option>)}

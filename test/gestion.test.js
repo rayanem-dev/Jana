@@ -54,7 +54,7 @@ test('coût moyen pondéré : achats successifs, dévalidation, valeur du stock'
   assert.equal(lire(a).cmp, 60);
   assert.equal(lire(a).dernier_prix_achat, 70);
   assert.equal(api.stock_etat({}, admin).find((x) => x.id === a.id).valeur, 1200);
-  api.documents_devalider({ id: second.id }, admin);
+  api.documents_devalider({ id: second.id, motif: 'correction de test' }, admin);
   assert.equal(lire(a).cmp, 50, 'le CMP est recalculé après dévalidation');
 });
 

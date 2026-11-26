@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { etatLicence, verifierLicence } from '../core/licence.js';
 
-export const URL_LICENCE = 'https://licence.jawladev.com/api';
+export const URL_LICENCE = 'https://jana.jawladev.com/api/licence';
 const JOUR = 86400e3;
 
 export function creerGestionnaire({ dossier, api, cle, machine, nomPc = '', version = '', url = URL_LICENCE, fetchImpl = fetch, maintenant = () => Date.now() }) {
@@ -38,6 +38,18 @@ export function creerGestionnaire({ dossier, api, cle, machine, nomPc = '', vers
 
   return {
     evaluer, etat: () => etat, fichier,
+    /** Jeton de licence signé (sert aussi à identifier le client auprès du serveur Jana pour la sauvegarde Internet). */
+    jeton: () => lire().jeton || '',
+    /** Connexion avec l'identifiant et le mot de passe du compte Jana : active la licence du client, ou ouvre la démonstration (demo / demo). */
+    async activerCompte({ identifiant, mdp }) {
+      if (!cle) throw new Error('Version de test sans protection par licence');
+      const r = await appeler('activer', { identifiant: String(identifiant || '').trim(), mdp: String(mdp || ''), machine, nom_pc: nomPc, version });
+      if (r.erreur) throw new Error(r.erreur);
+      accepter(r.jeton);
+      return { ...evaluer(), demo: !!r.demo };
+    },
+    /** Quitte la démonstration : le jeton de démonstration est supprimé. */
+    quitterDemo() { const d = lire(); delete d.jeton; delete d.demo_local; ecrire(d); return true; },
     /** Active la licence avec le code remis au client. */
     async activer(code) {
       if (!cle) throw new Error('Cette version n\'est pas protégée par licence');

@@ -2,7 +2,7 @@
 
 À écrire côté jawladev.com (PHP + MySQL). Jana ne parle qu'à ce service pour la licence ; **aucune donnée commerciale** n'est transmise.
 
-Adresse de base : `https://licence.jawladev.com/api` (constante `URL_LICENCE` dans `electron/licence.js`).
+Le service est **écrit et testé** dans `service/` (voir `docs/SERVICE.md`). Adresse de base des licences : `https://jana.jawladev.com/api/licence` (`URL_LICENCE` dans `electron/licence.js`) ; routes `…/activer` et `…/verifier`. Mises à jour : `…/api/maj`. Sauvegardes : `…/api/sauvegarde/*`.
 
 ## Clés
 - `node outils/licence-cles.mjs` fabrique le couple Ed25519 **une seule fois**.
@@ -23,10 +23,11 @@ Charge JSON :
 | `machine` | empreinte du PC principal (fournie à l'activation) |
 | `tolerance_j` | jours sans vérification en ligne avant lecture seule (défaut 7) |
 
-## `POST /activer`
-Corps : `{ "code": "XXXX-XXXX-XXXX", "machine": "<empreinte>", "nom_pc": "...", "version": "0.4.0" }`
-- Le `code` est remis au client à l'achat (usage unique par licence ; une réactivation sur un autre PC est autorisée depuis le panneau d'administration JawlaDev, ce qui invalide l'ancienne `machine`).
-- Succès : `{ "jeton": "..." }` · Échec : `{ "erreur": "Code inconnu" }` (HTTP 4xx).
+## `POST /licence/activer` (connexion par compte)
+Corps : `{ "identifiant": "nour", "mdp": "…", "machine": "<empreinte>", "nom_pc": "...", "version": "0.5.0" }`
+- Le client saisit **l'identifiant et le mot de passe de son compte** (créé par vous dans l'administration). La licence (durée, nombre de postes, espace de sauvegarde) est celle de son offre. Elle se lie au **premier PC** ; une réactivation sur un autre PC se fait par « Libérer le PC » dans l'administration.
+- **`demo` / `demo`** : renvoie un jeton de **démonstration** (`demo: true`, `duree_demo_min`, par défaut 20, réglable dans l'administration). Jana ouvre alors la base fictive remise à zéro à chaque échéance, sans sauvegarde, export ni partage.
+- Succès : `{ "jeton": "...", "client": "…", "places": 5, "expire": "2027-11-26" }` · Échec : `{ "erreur": "…" }` (401 identifiants, 403 sans licence / expirée, 409 autre PC, 429 trop d'essais).
 
 ## `POST /verifier` (une fois par jour, par le PC principal)
 Corps : `{ "id": "L-2026-0042", "machine": "<empreinte>", "version": "0.4.0", "postes": 3 }`
@@ -46,3 +47,29 @@ Corps : `{ "id": "L-2026-0042", "machine": "<empreinte>", "version": "0.4.0", "p
 
 ## Version d'essai
 Installateur séparé (`npm run dist:essai`, ou workflow « Installateur d'essai ») : pas de licence, base en mémoire remise à zéro toutes les 20 minutes, sans sauvegarde, export ni partage, « ESSAI » sur les impressions.
+
+## Parcours client (décision du propriétaire, novembre 2026)
+Le client récupère sa licence **depuis Internet** : il saisit le code d'activation remis à l'achat (ou se connecte à son espace sur `jana.jawladev.com`) ; le service renvoie le jeton signé, qui porte **le nombre de postes** de son réseau (`places`). Jana affiche ce nombre dans Paramètres → Licence. Le service tient, pour chaque client : licence, nombre de postes, date d'expiration, PC principal activé, historique des vérifications.
+
+## Sauvegarde Internet (espace client sur `jana.jawladev.com`)
+Le client est reconnu par son **jeton de licence** (`Authorization: Bearer <jeton>`, en-tête `X-Machine`). Le service décide de ce que son pack permet et l'indique ; Jana s'y adapte (elle n'envoie pas plus, et ne garde pas plus de copies). Les fichiers sont **chiffrés par Jana avant l'envoi** (AES-256-GCM, phrase connue du seul client) : le serveur ne peut pas les lire, et n'a pas à le faire.
+
+| Route | Rôle | Réponse |
+|---|---|---|
+| `GET /sauvegarde/etat` | Ce que permet l'offre du client | `{ "quota_mo": 500, "utilise_mo": 38, "copies_max": 30, "taille_max_mo": 50 }` |
+| `GET /sauvegarde/liste` | Ses copies | `[ { "nom": "jana-2026-11-26.jbk", "taille": 4182312 } ]` |
+| `POST /sauvegarde/depot?nom=jana-AAAA-MM-JJ.jbk` | Dépose une copie (corps binaire) | `{ "ok": true }` ou `{ "erreur": "…" }` |
+| `GET /sauvegarde/telecharger?nom=…` | Récupère une copie | octets |
+| `DELETE /sauvegarde/supprimer?nom=…` | Supprime une copie | `{ "ok": true }` |
+
+Règles côté service : n'accepter que les noms `jana-*.jbk` ; isoler chaque client dans son dossier (identifiant tiré de la licence, jamais d'un paramètre) ; refuser au-delà de `taille_max_mo` ou du quota ; une licence révoquée ou expirée ne peut plus déposer mais peut **toujours télécharger** ses copies.
+
+## Mises à jour automatiques (`GET /maj`)
+`GET https://jana.jawladev.com/api/maj?version=0.4.0&canal=stable` (en-têtes `Authorization: Bearer <jeton>` et `X-Machine`).
+- Pas de nouvelle version : `{}`.
+- Nouvelle version : `{ "version": "0.5.0", "notes": "Texte court pour l'administrateur", "url": "https://…/Jana-Setup-0.5.0.exe", "sha256": "<empreinte hex>", "taille": 105000000, "signature": "<base64url>" }`.
+- `signature` : signature **Ed25519 de la chaîne `jana-maj|<version>|<sha256>`** avec la même clé secrète que les licences. Jana vérifie l'empreinte **et** la signature avant de proposer l'installateur aux postes : un fichier ou une version modifiés sont refusés.
+- `canal` : `stable` (par défaut) ou `pilote` (les magasins pilotes reçoivent la version d'avance).
+- Le téléchargement (`url`) accepte le même jeton. Une licence expirée peut toujours recevoir les corrections de sécurité (à décider côté service).
+
+Côté Jana : le PC principal vérifie toutes les 6 h, télécharge une fois, puis sert l'installateur aux postes du magasin (réseau local, HTTPS épinglé). Installation planifiée à l'heure choisie (00:00 par défaut) ou immédiate ; sauvegarde automatique avant ; installation silencieuse puis relance.
