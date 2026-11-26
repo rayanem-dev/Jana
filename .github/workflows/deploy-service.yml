@@ -1,11 +1,14 @@
 name: Déployer le service Jana (jana.jawladev.com)
 
-# Lancement manuel uniquement. Secrets à créer dans Settings → Secrets and variables → Actions :
+# Déploiement automatique à chaque modification du service sur main (lancement manuel possible aussi). Secrets à créer dans Settings → Secrets and variables → Actions :
 #   FTP_HOST, FTP_USER, FTP_PASSWORD, FTP_DIR           (hébergement, FTPS)
 #   DB_HOST, DB_NAME, DB_USER, DB_PASSWORD              (base MySQL)
 #   LICENCE_CLE_SECRETE                                 (clé secrète Ed25519 produite par outils/licence-cles.mjs)
 #   ADMIN_HASH                                          (empreinte du mot de passe admin : php -r "echo password_hash('...', PASSWORD_DEFAULT);")
 on:
+  push:
+    branches: [main]
+    paths: ['service/**', 'core/licence.js', '.github/workflows/deploy-service.yml']
   workflow_dispatch:
 
 jobs:

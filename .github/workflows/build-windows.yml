@@ -2,9 +2,9 @@ name: Installateur Windows
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
     tags: ['v*']
-  pull_request:
+    paths-ignore: ['service/**', 'docs/**', '**.md', '.github/workflows/deploy-service.yml']
   workflow_dispatch:
 
 jobs:
@@ -19,9 +19,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
+      - name: Version de l'installateur
+        id: v
+        shell: bash
+        run: echo "n=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: Jana-Setup
+          name: Jana-Setup_${{ steps.v.outputs.n }}
           path: release/Jana-Setup-*.exe
           if-no-files-found: error
       - name: Publier la version

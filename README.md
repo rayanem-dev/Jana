@@ -6,7 +6,7 @@ Reconstruction d'un ancien logiciel Delphi / Firebird (« Logicom ») dont le co
 
 ## Installer
 
-Le fichier `Jana-Setup-x.y.z.exe` est produit par GitHub Actions (onglet **Actions** → dernière exécution → artefact *Jana-Setup*, ou page **Releases** pour une version étiquetée `v…`). Il s'installe sans droits administrateur.
+Le fichier `Jana-Setup-x.y.z.exe` est produit par GitHub Actions (onglet **Actions** → dernière exécution → artefact *Jana-Setup_x.y.z*, ou page **Releases** pour une version étiquetée `v…`). Il s'installe sans droits administrateur.
 
 Première connexion : identifiant `admin`, mot de passe `admin` — **à changer tout de suite** (Paramètres → Changer mon mot de passe).
 
