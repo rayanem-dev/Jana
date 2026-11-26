@@ -36,7 +36,12 @@ export function creerReception(db, api, o) {
   ext.hooks.avantValidation.push((d, user) => {
     if (d.domaine !== 'A' || !d.origine_id) return;
     const sup = user?.superviseur;
-    const exiger = (droit, message) => { if (!ext.permis(user, droit, sup)) erreur(`${message} : validation d'un responsable requise`); };
+    const exiger = (droit, message) => {
+      const propre = ext.droit(user, droit);
+      if (!propre && !ext.permis(user, droit, sup)) erreur(`${message} : validation d'un responsable requise`);
+      // Dérogation accordée par un responsable : tracée au journal avec son nom.
+      if (!propre) api._journal(user, 'derogation', { entite: 'document', entite_id: d.id, ref: d.ref, detail: { droit, autorise_par: sup?.login, constat: message } });
+    };
     const ecartPrix = num(params().achat_ecart_prix_pct, 10);
     if (d.type === 'BR') {
       const cmd = un("SELECT id, user_id FROM documents WHERE id = ? AND type = 'CA'", d.origine_id);
@@ -87,7 +92,7 @@ export function creerReception(db, api, o) {
       const aveugle = params().reception_aveugle === '1';
       return api.documents_enregistrer({
         domaine: 'A', type: 'BR', tiers_id: c.tiers_id, depot_id: c.depot_id, origine_id: c.id, num_bon_cmd: c.num_bon_cmd, observation: `Réception de ${c.ref}`,
-        lignes: restants.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: aveugle ? 0 : l.reste, prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux, origine_ligne_id: l.id, qte_commandee: l.commande })),
+        lignes: restants.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: aveugle ? 0 : l.reste, prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux, origine_ligne_id: l.id, qte_commandee: l.reste })),
       }, user);
     },
 

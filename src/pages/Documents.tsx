@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom';
 import { appel, estBureau } from '../api';
 import { enLettres, nomDoc, useLangue, useT } from '../i18n';
 import { BandeauAchats } from './AchatsAlertes';
-import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, useCharge, useModule } from '../ui';
+import SuiviCommande from './SuiviCommande';
+import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, qfmt, useCharge, useModule } from '../ui';
 import type { Article } from './Articles';
 import type { Tiers } from './Tiers';
 
 type Dom = 'V' | 'A';
-type L = { article_id: number; article_code?: string; designation?: string; article_designation_fr?: string; article_designation_ar?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; lot_numero?: string; lot_dlc?: string; lot_id?: number | null; series?: string | null };
+type L = { article_id: number; article_code?: string; designation?: string; article_designation_fr?: string; article_designation_ar?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; lot_numero?: string; lot_dlc?: string; origine_ligne_id?: number | null; qte_commandee?: number | null; ecart_motif?: string | null; lot_id?: number | null; series?: string | null };
 type Doc = {
   id?: number; domaine: Dom; type: string; ref?: string; date: string; tiers_id: number | ''; depot_id: number; statut?: string; remise_pct: number; timbre_actif: number;
   observation?: string; num_bon_cmd?: string; lignes: L[]; total_ht?: number; total_remise?: number; total_tva?: number; timbre?: number; net_a_payer?: number; regle?: number; reste?: number;
@@ -69,7 +70,7 @@ export default function Documents({ domaine }: { domaine: Dom }) {
         { titre: t('reste'), num: true, rendu: (d) => (d.statut === 'valide' && ['TK', 'FA', 'FF', 'BL', 'BR'].includes(d.type) ? fmt(d.reste) : '') },
         { titre: t('statut'), rendu: (d) => <span className={`etiquette ${d.statut === 'valide' ? 'ok' : ''}`}>{d.statut === 'valide' ? t('valide') : t('brouillon')}</span> },
       ]} />
-      {ouvert && <Editeur doc={ouvert} onClose={() => { setOuvert(null); recharger(); }} onOuvrir={setOuvert} />}
+      {ouvert && <Editeur key={ouvert.id ?? 'nouveau'} doc={ouvert} onClose={() => { setOuvert(null); recharger(); }} onOuvrir={setOuvert} />}
     </>
   );
 }
@@ -123,13 +124,16 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   };
   const entree = ['BR', 'FF', 'AV'].includes(d.type);
 
-  const sauver = async (): Promise<Doc | null> => {
-    try { const r = await appel<Doc>('documents_enregistrer', d); setD(r); setE(''); return r; } catch (x) { setE(msg(x)); return null; }
+  type Sup = { login: string; mdp: string };
+  const [supDem, setSupDem] = useState<{ fn: (s: Sup) => Promise<unknown>; message: string } | null>(null);
+  const [supSaisie, setSupSaisie] = useState({ login: '', mdp: '' });
+  const [suivi, setSuivi] = useState(false);
+  /** Exécute l'action ; si un contrôle exige un responsable (excédent, hors commande, écart de prix…), son identifiant et son mot de passe sont demandés. */
+  const avecSup = async (fn: (s?: Sup) => Promise<unknown>) => {
+    try { await fn(); setE(''); } catch (x) { const m = msg(x); if (/responsable/.test(m)) { setE(m); setSupDem({ fn: (s) => fn(s), message: m }); } else setE(m); }
   };
-  const valider = async () => {
-    const r = await sauver(); if (!r) return;
-    try { setD(await appel('documents_valider', { id: r.id })); setE(''); } catch (x) { setE(msg(x)); }
-  };
+  const sauverBrut = async (sup?: Sup): Promise<Doc> => { const r = await appel<Doc>('documents_enregistrer', { ...d, superviseur: sup }); setD(r); return r; };
+  const valider = () => avecSup(async (sup) => { const r = await sauverBrut(sup); setD(await appel('documents_valider', { id: r.id, superviseur: sup })); });
   const agir = async (m: string, args: object, apres?: (r: any) => void) => {
     try { const r = await appel(m, args); setE(''); apres?.(r); } catch (x) { setE(msg(x)); }
   };
@@ -168,6 +172,16 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
                 <td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td>
                 <td>{!verrou && <button className="icone" aria-label={t('supprimer')} onClick={() => setD({ ...d, lignes: d.lignes.filter((_, j) => j !== i) })}>✕</button>}</td>
               </tr>
+              {d.type === 'BR' && l.origine_ligne_id != null && (
+                <tr key={`${i}-r`}><td colSpan={7} style={{ background: 'var(--survol)' }}>
+                  <div className="grille">
+                    {l.qte_commandee != null && <span className="doux">{t('rc_attendu')} : <strong>{qfmt(l.qte_commandee)}</strong> · {t('rc_ecart')} : <strong style={{ color: l.qte < l.qte_commandee ? 'var(--alerte)' : undefined }}>{qfmt(l.qte - l.qte_commandee)}</strong></span>}
+                    <Champ label={t('rc_motif')}><select value={l.ecart_motif ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { ecart_motif: ev.target.value || null })}>
+                      <option value="">—</option><option value="non_recu">{t('rc_m_non_recu')}</option><option value="errone">{t('rc_m_errone')}</option><option value="abime">{t('rc_m_abime')}</option><option value="autre">{t('rc_m_autre')}</option>
+                    </select></Champ>
+                  </div>
+                </td></tr>
+              )}
               {(!!((lots && a?.multi_lots && entree) || (seriesOn && a?.suivi_serie))) && (
                 <tr key={`${i}-s`}><td colSpan={7} style={{ background: 'var(--survol)' }}>
                   <div className="grille">
@@ -196,12 +210,27 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
       <div className="pied">
         {d.id && !verrou && <button className="danger" onClick={() => confirm(t('confirmer_sup')) && agir('documents_supprimer', { id: d.id }, onClose)}>{t('supprimer')}</button>}
         {d.id && verrou && session?.role === 'admin' && <button onClick={() => { const m = prompt(t('motif_correction')); if (m) void agir('documents_devalider', { id: d.id, motif: m }, setD); }}>{t('devalider')}</button>}
-        {d.id && SUITES[d.type]?.map((s) => <button key={s} onClick={() => agir('documents_transformer', { id: d.id, type: s }, onOuvrir)}>{t('transformer').replace('…', '')} {nomDoc(d.domaine, s, langue)}</button>)}
+        {d.id && verrou && d.type === 'CA' && <>
+          <button className="primaire" onClick={() => agir('reception_depuis_commande', { commande_id: d.id }, onOuvrir)}>{t('rc_creer')}</button>
+          <button onClick={() => setSuivi(true)}>{t('rc_suivi')}</button>
+          <button onClick={() => { const m = prompt(t('rc_solder_q')); if (m) void agir('commande_solder', { id: d.id, motif: m }, () => setSuivi(true)); }}>{t('rc_solder')}</button>
+        </>}
+        {d.id && SUITES[d.type]?.filter((s) => !(d.type === 'CA' && s === 'BR')).map((s) => <button key={s} onClick={() => agir('documents_transformer', { id: d.id, type: s }, onOuvrir)}>{t('transformer').replace('…', '')} {nomDoc(d.domaine, s, langue)}</button>)}
         {d.id && <button onClick={imprimer}>{t('imprimer')}</button>}
         {d.id && estBureau() && <button onClick={() => window.gc!.pdf(d.ref ?? 'document')}>{t('pdf')}</button>}
-        {!verrou && <button onClick={sauver}>{t('enregistrer')}</button>}
+        {!verrou && <button onClick={() => avecSup((sup) => sauverBrut(sup))}>{t('enregistrer')}</button>}
         {!verrou && <button className="primaire" onClick={valider}>{t('valider')}</button>}
       </div>
+      {suivi && d.id && <SuiviCommande id={d.id} onClose={() => setSuivi(false)} />}
+      {supDem && (
+        <Modal titre={t('superviseur')} onClose={() => setSupDem(null)}>
+          <p className="doux">{supDem.message}</p>
+          <label className="champ"><span>{t('login')}</span><input autoFocus value={supSaisie.login} onChange={(ev) => setSupSaisie({ ...supSaisie, login: ev.target.value })} autoComplete="off" /></label>
+          <label className="champ"><span>{t('mdp')}</span><input type="password" value={supSaisie.mdp} onChange={(ev) => setSupSaisie({ ...supSaisie, mdp: ev.target.value })} autoComplete="off" /></label>
+          <div className="pied"><button onClick={() => setSupDem(null)}>{t('annuler')}</button>
+            <button className="primaire" onClick={async () => { const f = supDem.fn; setSupDem(null); try { await f(supSaisie); setE(''); } catch (x) { setE(msg(x)); } setSupSaisie({ login: '', mdp: '' }); }}>{t('valider')}</button></div>
+        </Modal>
+      )}
       {d.id && createPortal(<Impression d={d} p={p} cible={cible} tot={tot} modele={Number(cible?.modele_facture) || Number(p.modele_facture) || 1} poids={new Map(articles.map((a) => [a.id!, Number(a.poids) || 0]))} />, document.body)}
     </Modal>
   );

@@ -66,6 +66,8 @@ test('anti-fraude : excédent, produit hors commande, écart de prix → respons
   assert.throws(() => api.documents_valider({ id: br.id }, recep), /supérieure à la commande.*responsable/);
   assert.throws(() => api.documents_valider({ id: br.id, superviseur: { login: 'admin', mdp: 'faux' } }, recep), /responsable/);
   api.documents_valider({ id: br.id, superviseur: sup }, recep);
+  const der = api.journal_liste({ action: 'derogation' }, admin);
+  assert.equal(der.length, 1); assert.deepEqual([der[0].login, der[0].detail.autorise_par, der[0].detail.droit], ['recep', 'admin', 'reception_excedent'], 'qui a demandé, qui a autorisé, pour quoi');
   // produit non commandé (nouvelle commande)
   const ca2 = commande();
   let br2 = api.reception_depuis_commande({ commande_id: ca2.id }, recep);
