@@ -30,6 +30,11 @@ contextBridge.exposeInMainWorld('gc', {
     maintenant: () => ipcRenderer.invoke('sauvegarde_maintenant'),
     dossier: (effacer) => ipcRenderer.invoke('sauvegarde_dossier', effacer),
     restaurer: (fichier, extra) => ipcRenderer.invoke('sauvegarde_restaurer', { fichier, extra }),
+    config: (c) => ipcRenderer.invoke('sauvegarde_config_ecrire', c),
+    testerFtp: (c) => ipcRenderer.invoke('sauvegarde_tester_ftp', c),
+    etatInternet: () => ipcRenderer.invoke('sauvegarde_internet_etat'),
+    listeDistante: (source) => ipcRenderer.invoke('sauvegarde_distante_liste', source),
+    restaurerDistante: (o) => ipcRenderer.invoke('sauvegarde_distante_restaurer', o),
   },
   reseau: {
     etat: () => ipcRenderer.invoke('reseau_etat'),

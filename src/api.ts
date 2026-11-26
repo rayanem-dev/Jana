@@ -6,7 +6,15 @@ export type EtatServeur = { joignable: boolean; nom?: string; versionServeur?: s
 export type Demarrage = { role: 'principal' | 'poste' | null; serveur: string; ordinateur: string; version: string; etat: EtatServeur | null };
 
 export type Sauv = { fichier: string; date: string; taille: number; modifie: string };
-export type EtatSauv = { dossier: string; extra: string; liste: Sauv[]; listeExtra: Sauv[]; erreur: string };
+export type ResSauv = { ok: boolean; quand: string; erreur?: string } | null;
+export type EtatSauv = {
+  dossier: string; extra: string; liste: Sauv[]; listeExtra: Sauv[]; erreur: string; enCours?: boolean;
+  plan: { heure: string; garder: number; prochaine: string | null; derniere: string | null };
+  ftp: { actif: boolean; protocole: 'ftp' | 'ftps'; hote: string; port: string | number; utilisateur: string; dossier: string; certificat_auto_signe: boolean; a_mdp: boolean };
+  internet: { actif: boolean; licence: boolean }; phrase_definie: boolean; secrets_proteges: boolean;
+  resultats: { local: ResSauv; dossier: ResSauv; ftp: ResSauv; internet: ResSauv };
+};
+export type ConfigSauv = { heure?: string; garder?: number; phrase?: string; ftp?: Partial<EtatSauv['ftp']> & { mdp?: string }; internet?: { actif: boolean } };
 
 export type Materiel = {
   imprimante_ticket: string; imprimante_a4: string; imprimante_etiquettes: string; largeur_ticket: number; tiroir_auto: boolean; ticket_auto: boolean;
@@ -47,7 +55,13 @@ declare global {
         ticket: (o: { html: string; css: string; tiroir?: boolean }) => Promise<Retour>; tiroir: () => Promise<Retour>;
         afficheur: (o: { g1?: string; d1?: string; g2?: string; d2?: string }) => Promise<Retour>; peser: () => Promise<Retour>;
       };
-      sauvegarde: { etat: () => Promise<EtatSauv>; maintenant: () => Promise<EtatSauv>; dossier: (effacer?: boolean) => Promise<EtatSauv>; restaurer: (f: string, extra?: boolean) => Promise<{ ok?: boolean; erreur?: string }> };
+      sauvegarde: {
+        etat: () => Promise<EtatSauv>; maintenant: () => Promise<EtatSauv>; dossier: (effacer?: boolean) => Promise<EtatSauv>; restaurer: (f: string, extra?: boolean) => Promise<{ ok?: boolean; erreur?: string }>;
+        config: (c: ConfigSauv) => Promise<EtatSauv & { erreur?: string }>; testerFtp: (c?: Partial<EtatSauv['ftp']> & { mdp?: string }) => Promise<{ ok?: boolean; erreur?: string }>;
+        etatInternet: () => Promise<{ ok?: { quota_mo: number; utilise_mo: number; copies_max: number; taille_max_mo: number }; erreur?: string }>;
+        listeDistante: (source: 'ftp' | 'internet') => Promise<{ ok?: { nom: string; taille: number; date: string | null }[]; erreur?: string }>;
+        restaurerDistante: (o: { source: 'ftp' | 'internet'; nom: string; phrase?: string }) => Promise<{ ok?: boolean; erreur?: string }>;
+      };
       reseau: { etat: () => Promise<Reseau>; postes: () => Promise<Poste[]>; demarrer: (port?: number) => Promise<Reseau>; arreter: () => Promise<Reseau> };
     };
   }

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } from 'electron';
+import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -9,7 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { ouvrirBase } from '../core/db.js';
 import { creerApi } from '../core/api.js';
 import { repondreDecouverte, chercherServeurs } from '../server/decouverte.js';
-import { sauvegarder as faireSauvegarde, listerSauvegardes, sauvegardeDuJourManquante } from '../core/sauvegarde.js';
+import { sauvegarder as faireSauvegarde, listerSauvegardes } from '../core/sauvegarde.js';
+import { chiffrer, dechiffrer } from '../core/chiffrement.js';
+import { sauvegardeDue, prochaineSauvegarde, heureValide } from '../core/planification.js';
+import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, etatInternet, envoyerInternet, listerInternet, telechargerInternet, purgerInternet } from './sauvegarde-distante.js';
 import { verifierIntegrite } from '../core/integrite.js';
 import { CLE_PUBLIQUE } from '../core/cle-publique.js';
 import { empreinteMachine } from '../core/licence.js';
@@ -249,55 +253,145 @@ ipcMain.handle('installateur_publier', async () => {
 });
 ipcMain.handle('installateur_etat', () => { const i = installateurPublie(); return i ? { version: i.version, taille: i.taille } : null; });
 
-// ----- Sauvegarde automatique quotidienne (30 copies) + copie dans un second dossier (autre disque, clé USB) -----
+// ----- Sauvegardes : heure planifiée (ex. 00:01), copie locale, second dossier, FTP / FTPS et Internet (chiffrés) -----
 const dossierSauv = () => path.join(app.getPath('userData'), 'sauvegardes');
 const dossierExtra = () => config?.sauvegarde?.dossier || '';
-let erreurSauvegarde = '';
-function sauvegardeAuto(force = false) {
-  if (!estPrincipal() || !db || essai) return;
-  erreurSauvegarde = '';
-  for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
-    try { if (force || sauvegardeDuJourManquante(d)) faireSauvegarde(db, d, { garder: 30 }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
+const fichierEtatSauv = () => path.join(app.getPath('userData'), 'sauvegarde-etat.json');
+const lireEtatSauv = () => { try { return JSON.parse(fs.readFileSync(fichierEtatSauv(), 'utf8')); } catch { return {}; } };
+const ecrireEtatSauv = (e) => fs.writeFileSync(fichierEtatSauv(), JSON.stringify(e, null, 1));
+const paramSauv = () => ({ heure: '00:01', garder: 30, ...(config?.sauvegarde || {}) });
+// Les secrets (mot de passe FTP, phrase de chiffrement) sont protégés par le système (Windows : DPAPI) quand il le permet.
+const protegerSecret = (x) => (safeStorage.isEncryptionAvailable() ? `enc:${safeStorage.encryptString(String(x)).toString('base64')}` : `clair:${x}`);
+const lireSecret = (x) => { if (!x) return ''; if (x.startsWith('enc:')) { try { return safeStorage.decryptString(Buffer.from(x.slice(4), 'base64')); } catch { return ''; } } return x.replace(/^clair:/, ''); };
+const cfgFtp = () => { const f = paramSauv().ftp || {}; return { ...f, mdp: lireSecret(f.mdp) }; };
+const cfgInternet = () => ({ jeton: gestionnaireLicence?.jeton() || '', machine: empreinteMachine(idMachine()) });
+const pad2 = (n) => String(n).padStart(2, '0');
+let sauvegardeEnCours = false;
+
+/** Fait toutes les sauvegardes prévues. Locale d'abord, puis (chiffrées) FTP et Internet si activées. Chaque destination est indépendante. */
+async function executerSauvegarde({ manuelle = false } = {}) {
+  if (!estPrincipal() || !db || essai || sauvegardeEnCours) return etatSauvegarde();
+  sauvegardeEnCours = true;
+  const p = paramSauv(); const maint = new Date(); const e = lireEtatSauv();
+  const res = {};
+  const essayer = async (cle, f) => { try { await f(); res[cle] = { ok: true, quand: new Date().toISOString() }; } catch (x) { res[cle] = { ok: false, quand: new Date().toISOString(), erreur: String(x.message || x).slice(0, 300) }; } };
+  let copie = null;
+  await essayer('local', async () => { copie = faireSauvegarde(db, dossierSauv(), { garder: p.garder, manuelle }); });
+  if (dossierExtra()) await essayer('dossier', async () => { faireSauvegarde(db, dossierExtra(), { garder: p.garder, manuelle }); });
+  const phrase = lireSecret(p.phrase);
+  const nom = `jana-${maint.getFullYear()}-${pad2(maint.getMonth() + 1)}-${pad2(maint.getDate())}${manuelle ? `-${pad2(maint.getHours())}${pad2(maint.getMinutes())}${pad2(maint.getSeconds())}` : ''}.jbk`;
+  if (copie && (p.ftp?.actif || p.internet?.actif)) {
+    const enc = path.join(os.tmpdir(), nom);
+    try {
+      if (!phrase) throw new Error('Phrase de chiffrement non définie');
+      fs.writeFileSync(enc, chiffrer(fs.readFileSync(copie), phrase));
+      if (p.ftp?.actif) await essayer('ftp', async () => { await envoyerFtp(cfgFtp(), enc, nom); await purgerFtp(cfgFtp(), p.garder); });
+      if (p.internet?.actif) await essayer('internet', async () => { if (!CLE_PUBLIQUE || !cfgInternet().jeton) throw new Error('La sauvegarde Internet demande une licence activée'); await envoyerInternet(cfgInternet(), enc, nom); await purgerInternet(cfgInternet(), p.garder); });
+    } catch (x) { for (const k of ['ftp', 'internet']) if (p[k]?.actif && !res[k]) res[k] = { ok: false, quand: new Date().toISOString(), erreur: x.message }; }
+    finally { fs.rmSync(enc, { force: true }); }
   }
+  const echec = Object.entries(res).filter(([, v]) => !v.ok);
+  ecrireEtatSauv({ ...e, ...res, derniere_ok: res.local?.ok ? new Date().toISOString() : e.derniere_ok });
+  try { api._journal({ login: 'système' }, echec.length ? 'sauvegarde_echec' : 'sauvegarde', { detail: Object.fromEntries(Object.entries(res).map(([k, v]) => [k, v.ok ? 'ok' : v.erreur])) }); } catch { /* base fermée */ }
+  sauvegardeEnCours = false;
+  return etatSauvegarde();
 }
-// Tâches périodiques du PC principal : sauvegarde du jour, vérification de la licence (toutes les heures).
+/** Appelée toutes les 30 s : déclenche la sauvegarde quand l'heure prévue est passée (rattrapage si le PC était éteint). */
+function verifierSauvegarde() {
+  if (!estPrincipal() || !db || essai) return;
+  const p = paramSauv();
+  if (heureValide(p.heure) && sauvegardeDue({ heure: p.heure, derniere: lireEtatSauv().derniere_ok })) void executerSauvegarde();
+}
+// Tâches périodiques du PC principal : sauvegarde planifiée (toutes les 30 s on vérifie l'heure), licence (toutes les heures).
 let tachesDemarrees = false;
 function demarrerTaches() {
   if (tachesDemarrees) return; tachesDemarrees = true;
-  sauvegardeAuto();
-  setInterval(() => { sauvegardeAuto(); void gestionnaireLicence?.tictac(); }, 3600e3).unref();
+  verifierSauvegarde();
+  setInterval(verifierSauvegarde, 30e3).unref();
+  setInterval(() => { void gestionnaireLicence?.tictac(); }, 3600e3).unref();
 }
-const etatSauvegarde = () => ({ dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [], erreur: erreurSauvegarde });
-ipcMain.handle('sauvegarde_etat', () => (estAdmin() && !essai ? etatSauvegarde() : { erreur: 'Accès refusé' }));
-ipcMain.handle('sauvegarde_maintenant', () => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
-  erreurSauvegarde = '';
-  for (const d of [dossierSauv(), dossierExtra()].filter(Boolean)) {
-    try { faireSauvegarde(db, d, { garder: 30, manuelle: true }); } catch (e) { erreurSauvegarde = `${d} : ${e.message}`; }
-  }
+const etatSauvegarde = () => {
+  const p = paramSauv(); const e = lireEtatSauv();
+  return {
+    dossier: dossierSauv(), extra: dossierExtra(), liste: listerSauvegardes(dossierSauv()), listeExtra: dossierExtra() ? listerSauvegardes(dossierExtra()) : [],
+    erreur: Object.values(e).filter((v) => v && v.ok === false).map((v) => v.erreur).join(' · '), enCours: sauvegardeEnCours,
+    plan: { heure: p.heure, garder: p.garder, prochaine: heureValide(p.heure) ? prochaineSauvegarde({ heure: p.heure, derniere: e.derniere_ok }).toISOString() : null, derniere: e.derniere_ok || null },
+    ftp: { actif: !!p.ftp?.actif, protocole: p.ftp?.protocole || 'ftp', hote: p.ftp?.hote || '', port: p.ftp?.port || '', utilisateur: p.ftp?.utilisateur || '', dossier: p.ftp?.dossier || '', certificat_auto_signe: !!p.ftp?.certificat_auto_signe, a_mdp: !!p.ftp?.mdp },
+    internet: { actif: !!p.internet?.actif, licence: !!CLE_PUBLIQUE },
+    phrase_definie: !!p.phrase, secrets_proteges: safeStorage.isEncryptionAvailable(),
+    resultats: { local: e.local || null, dossier: e.dossier || null, ftp: e.ftp || null, internet: e.internet || null },
+  };
+};
+const accesAdmin = () => estAdmin() && !essai;
+ipcMain.handle('sauvegarde_etat', () => (accesAdmin() ? etatSauvegarde() : { erreur: 'Accès refusé' }));
+ipcMain.handle('sauvegarde_maintenant', async () => (accesAdmin() ? executerSauvegarde({ manuelle: true }) : { erreur: 'Accès refusé' }));
+ipcMain.handle('sauvegarde_config_ecrire', (_e, c) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const p = paramSauv();
+  if (c.heure !== undefined) { if (!heureValide(c.heure)) return { erreur: 'Heure invalide (HH:MM)' }; p.heure = c.heure; }
+  if (c.garder !== undefined) { const g = Number(c.garder); if (!(g >= 1 && g <= 365)) return { erreur: 'Nombre de copies : entre 1 et 365' }; p.garder = g; }
+  if (c.ftp) { const f = { ...(p.ftp || {}), ...c.ftp }; if (c.ftp.mdp) f.mdp = protegerSecret(c.ftp.mdp); else if (c.ftp.mdp === undefined || c.ftp.mdp === '') f.mdp = p.ftp?.mdp; p.ftp = f; }
+  if (c.internet) p.internet = { ...(p.internet || {}), ...c.internet };
+  if (c.phrase) { if (String(c.phrase).length < 8) return { erreur: 'Phrase de chiffrement : 8 caractères au moins' }; p.phrase = protegerSecret(c.phrase); }
+  if ((p.ftp?.actif || p.internet?.actif) && !p.phrase) return { erreur: 'Choisissez une phrase de chiffrement avant d\'activer une sauvegarde distante' };
+  config.sauvegarde = p; ecrireConfig();
   return etatSauvegarde();
+});
+ipcMain.handle('sauvegarde_tester_ftp', async (_e, c) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  try { await testerFtp({ ...cfgFtp(), ...c, mdp: c?.mdp || cfgFtp().mdp }); return { ok: true }; } catch (x) { return { erreur: `Connexion impossible : ${x.message}` }; }
+});
+ipcMain.handle('sauvegarde_internet_etat', async () => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  try { return { ok: await etatInternet(cfgInternet()) }; } catch (x) { return { erreur: x.message }; }
 });
 ipcMain.handle('sauvegarde_dossier', async (_e, effacer) => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
-  if (effacer) { delete config.sauvegarde; ecrireConfig(); return etatSauvegarde(); }
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  if (effacer) { const p = paramSauv(); delete p.dossier; config.sauvegarde = p; ecrireConfig(); return etatSauvegarde(); }
   const r = await dialog.showOpenDialog(fenetre, { properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return etatSauvegarde();
-  config.sauvegarde = { dossier: r.filePaths[0] }; ecrireConfig();
-  sauvegardeAuto(true);
-  return etatSauvegarde();
+  config.sauvegarde = { ...paramSauv(), dossier: r.filePaths[0] }; ecrireConfig();
+  return executerSauvegarde();
 });
-ipcMain.handle('sauvegarde_restaurer', async (_e, { fichier, extra }) => {
-  if (!estAdmin()) return { erreur: 'Accès refusé' };
-  const d = extra ? dossierExtra() : dossierSauv();
-  const src = path.join(d, path.basename(String(fichier || '')));
-  if (!d || !listerSauvegardes(d).some((x) => x.fichier === path.basename(src))) return { erreur: 'Sauvegarde introuvable' };
-  faireSauvegarde(db, dossierSauv(), { garder: 30, manuelle: true });      // filet de sécurité avant de remplacer
+
+/** Remplace la base par un fichier de sauvegarde (copie de sécurité d'abord), puis relance Jana. */
+async function appliquerRestauration(src) {
+  faireSauvegarde(db, dossierSauv(), { garder: paramSauv().garder, manuelle: true });      // filet de sécurité avant de remplacer
+  try { api._journal(utilisateur, 'restauration', { detail: { source: path.basename(src) } }); } catch { /* ignoré */ }
   await arreterReseau();
   db.close();
   for (const suf of ['', '-wal', '-shm']) fs.rmSync(fichierBase() + suf, { force: true });
   fs.copyFileSync(src, fichierBase());
   app.relaunch(); app.exit(0);
+}
+ipcMain.handle('sauvegarde_restaurer', async (_e, { fichier, extra }) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const d = extra ? dossierExtra() : dossierSauv();
+  const src = path.join(d, path.basename(String(fichier || '')));
+  if (!d || !listerSauvegardes(d).some((x) => x.fichier === path.basename(src))) return { erreur: 'Sauvegarde introuvable' };
+  await appliquerRestauration(src);
   return { ok: true };
+});
+// Restauration depuis le serveur FTP ou Internet (copies chiffrées) : liste, puis téléchargement, déchiffrement, contrôle, remplacement.
+ipcMain.handle('sauvegarde_distante_liste', async (_e, source) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  try { return { ok: source === 'internet' ? await listerInternet(cfgInternet()) : await listerFtp(cfgFtp()) }; } catch (x) { return { erreur: x.message }; }
+});
+ipcMain.handle('sauvegarde_distante_restaurer', async (_e, { source, nom, phrase }) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const dl = path.join(os.tmpdir(), `jana-restaure-${Date.now()}`);
+  try {
+    if (source === 'internet') await telechargerInternet(cfgInternet(), nom, dl); else await telechargerFtp(cfgFtp(), nom, dl);
+    const clair = dechiffrer(fs.readFileSync(dl), phrase || lireSecret(paramSauv().phrase));
+    fs.writeFileSync(`${dl}.db`, clair);
+    const test = new DatabaseSync(`${dl}.db`);
+    try {
+      if (test.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('La sauvegarde est corrompue');
+      test.prepare('SELECT COUNT(*) FROM users').get();
+    } finally { test.close(); }
+    await appliquerRestauration(`${dl}.db`);
+    return { ok: true };
+  } catch (x) { return { erreur: x.message }; } finally { fs.rmSync(dl, { force: true }); }
 });
 
 ipcMain.handle('sauvegarder', async () => {

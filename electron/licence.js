@@ -38,6 +38,8 @@ export function creerGestionnaire({ dossier, api, cle, machine, nomPc = '', vers
 
   return {
     evaluer, etat: () => etat, fichier,
+    /** Jeton de licence signé (sert aussi à identifier le client auprès du serveur Jana pour la sauvegarde Internet). */
+    jeton: () => lire().jeton || '',
     /** Active la licence avec le code remis au client. */
     async activer(code) {
       if (!cle) throw new Error('Cette version n\'est pas protégée par licence');
