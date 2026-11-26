@@ -2,7 +2,7 @@
 
 À écrire côté jawladev.com (PHP + MySQL). Jana ne parle qu'à ce service pour la licence ; **aucune donnée commerciale** n'est transmise.
 
-Adresse de base : `https://licence.jawladev.com/api` (constante `URL_LICENCE` dans `electron/licence.js`).
+Adresse de base : `https://jana.jawladev.com/api/licence` (constante `URL_LICENCE` dans `electron/licence.js`) ; les routes sont `…/activer` et `…/verifier`.
 
 ## Clés
 - `node outils/licence-cles.mjs` fabrique le couple Ed25519 **une seule fois**.
@@ -46,3 +46,6 @@ Corps : `{ "id": "L-2026-0042", "machine": "<empreinte>", "version": "0.4.0", "p
 
 ## Version d'essai
 Installateur séparé (`npm run dist:essai`, ou workflow « Installateur d'essai ») : pas de licence, base en mémoire remise à zéro toutes les 20 minutes, sans sauvegarde, export ni partage, « ESSAI » sur les impressions.
+
+## Parcours client (décision du propriétaire, novembre 2026)
+Le client récupère sa licence **depuis Internet** : il saisit le code d'activation remis à l'achat (ou se connecte à son espace sur `jana.jawladev.com`) ; le service renvoie le jeton signé, qui porte **le nombre de postes** de son réseau (`places`). Jana affiche ce nombre dans Paramètres → Licence. Le service tient, pour chaque client : licence, nombre de postes, date d'expiration, PC principal activé, historique des vérifications.

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { etatLicence, verifierLicence } from '../core/licence.js';
 
-export const URL_LICENCE = 'https://licence.jawladev.com/api';
+export const URL_LICENCE = 'https://jana.jawladev.com/api/licence';
 const JOUR = 86400e3;
 
 export function creerGestionnaire({ dossier, api, cle, machine, nomPc = '', version = '', url = URL_LICENCE, fetchImpl = fetch, maintenant = () => Date.now() }) {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel, estBureau } from '../api';
 import { enLettres, nomDoc, useLangue, useT } from '../i18n';
+import { BandeauAchats } from './AchatsAlertes';
 import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, useCharge, useModule } from '../ui';
 import type { Article } from './Articles';
 import type { Tiers } from './Tiers';
@@ -59,6 +60,7 @@ export default function Documents({ domaine }: { domaine: Dom }) {
         <label>{t('date_au')} <input type="date" value={au} onChange={(e) => setAu(e.target.value)} style={{ width: 150 }} /></label>
         <div className="fin"><button className="primaire" onClick={() => setOuvert(nouveau())}>+ {nomDoc(domaine, type, langue)}</button></div>
       </div>
+      {domaine === 'A' && <BandeauAchats />}
       <div className="onglets" role="tablist">{TYPES[domaine].map((x) => <button key={x} role="tab" aria-selected={x === type} className={x === type ? 'actif' : ''} onClick={() => setType(x)}>{nomDoc(domaine, x, langue)}</button>)}</div>
       <Erreur texte={err} />
       <Table<Ligne> lignes={liste} onClick={(d) => ouvrir(d.id)} cols={[
@@ -84,6 +86,16 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   const [p] = useCharge<P>(() => appel('parametres_publics'), [], {});
   const [session] = useCharge<{ role: string } | null>(() => appel('session'), [], null);
   const verrou = d.statut === 'valide';
+  const [propose, setPropose] = useState<number>(0);
+  /** Commande fournisseur neuve : dès que le fournisseur est choisi, ses articles en alerte sont proposés (quantités de la dernière commande). */
+  const choisirTiers = async (id: number) => {
+    setD((x) => ({ ...x, tiers_id: id }));
+    if (!(d.domaine === 'A' && d.type === 'CA' && !d.id && id && d.lignes.length === 0)) return;
+    try {
+      const r = await appel<{ lignes: { article_id: number; designation: string; qte: number; prix_ht: number; tva_taux: number }[] }>('reappro_proposition', { fournisseur_id: id });
+      if (r.lignes.length) { setD((x) => ({ ...x, tiers_id: id, lignes: r.lignes.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: 0, tva_taux: l.tva_taux })) })); setPropose(r.lignes.length); } else setPropose(0);
+    } catch (x) { setE(msg(x)); }
+  };
   const ligneVide: L = { article_id: 0, qte: 1, prix_ht: 0, remise_pct: 0, tva_taux: 0 };
   const cible = tiers.find((x) => x.id === d.tiers_id);
   const tot = useMemo(() => totaux(d, !!cible?.exonere_tva, p), [d, cible, p]);
@@ -126,9 +138,10 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
   return (
     <Modal large titre={`${nomDoc(d.domaine, d.type, langue)} ${d.ref ?? ''}`} onClose={onClose}>
       <Erreur texte={e} />
+      {propose > 0 && !d.id && <div className="bandeau info" role="status">📦 {t('al_prerempli').replace('{n}', String(propose))}</div>}
       <div className="grille">
         <Champ label={t('tiers')}>
-          <select value={d.tiers_id} disabled={verrou} onChange={(ev) => setD({ ...d, tiers_id: Number(ev.target.value) })}>
+          <select value={d.tiers_id} disabled={verrou} onChange={(ev) => void choisirTiers(Number(ev.target.value))}>
             <option value="" />{tiers.filter((x) => !x.bloque || x.id === d.tiers_id).map((x) => <option key={x.id} value={x.id}>{x.nom_fr}</option>)}
           </select>
         </Champ>
@@ -155,14 +168,14 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
                 <td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td>
                 <td>{!verrou && <button className="icone" aria-label={t('supprimer')} onClick={() => setD({ ...d, lignes: d.lignes.filter((_, j) => j !== i) })}>✕</button>}</td>
               </tr>
-              {((lots && a?.multi_lots && entree) || (seriesOn && a?.suivi_serie)) && (
+              {(!!((lots && a?.multi_lots && entree) || (seriesOn && a?.suivi_serie))) && (
                 <tr key={`${i}-s`}><td colSpan={7} style={{ background: 'var(--survol)' }}>
                   <div className="grille">
-                    {lots && a?.multi_lots && entree && <>
+                    {!!(lots && a?.multi_lots && entree) && <>
                       <Champ label={t('lot')}><input value={l.lot_numero ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { lot_numero: ev.target.value })} /></Champ>
                       <Champ label={t('dlc')}><input type="date" value={l.lot_dlc ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { lot_dlc: ev.target.value })} /></Champ>
                     </>}
-                    {seriesOn && a?.suivi_serie && <Champ label={t('series')} large><textarea rows={Math.min(5, Math.max(2, Math.round(l.qte)))} value={l.series ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { series: ev.target.value })} /></Champ>}
+                    {!!(seriesOn && a?.suivi_serie) && <Champ label={t('series')} large><textarea rows={Math.min(5, Math.max(2, Math.round(l.qte)))} value={l.series ?? ''} disabled={verrou} onChange={(ev) => majLigne(i, { series: ev.target.value })} /></Champ>}
                   </div>
                 </td></tr>
               )}</>

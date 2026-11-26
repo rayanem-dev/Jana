@@ -422,4 +422,18 @@ export const MIGRATIONS = [
     recu_le TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 8 : alertes de stock persistantes (report, désactivation), produits provisoires créés en caisse
+  `
+  ALTER TABLE articles ADD COLUMN provisoire INTEGER NOT NULL DEFAULT 0;      -- créé en caisse (produit inconnu), à compléter par l'acheteur
+  ALTER TABLE articles ADD COLUMN provisoire_le TEXT;
+  ALTER TABLE articles ADD COLUMN provisoire_par TEXT;
+  CREATE TABLE alertes_stock (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+    statut TEXT NOT NULL DEFAULT 'reporte',    -- reporte | desactive
+    jusqua TEXT,                               -- fin du report (AAAA-MM-JJ)
+    note TEXT,
+    maj TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES ('pos_produit_inconnu', '1');
+  `,
 ];

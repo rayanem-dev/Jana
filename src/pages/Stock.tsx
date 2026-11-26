@@ -1,3 +1,4 @@
+import { AlertesStock } from './AchatsAlertes';
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
@@ -12,7 +13,7 @@ export default function Stock() {
   const t = useT();
   const lots = useModule('lots'); const series = useModule('series');
   const [onglet, setOnglet] = useState('etat');
-  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
+  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, { cle: 'alertes', titre: t('al_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
   void lots;
   return (
     <>
@@ -20,6 +21,7 @@ export default function Stock() {
       <Onglets liste={onglets} actif={onglet} onChange={setOnglet} />
       {onglet === 'etat' && <Etat />}
       {onglet === 'reappro' && <Reappro />}
+      {onglet === 'alertes' && <AlertesStock />}
       {onglet === 'series' && <Series />}
     </>
   );

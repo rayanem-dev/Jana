@@ -65,6 +65,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const peutModifierPrix = role === 'admin' || pub.pos_modif_prix === '1';
   const peutAnnuler = role === 'admin' || role === 'ventes';
   const manuelOk = role === 'admin' || pub.pos_manuel !== '0';
+  const inconnuOk = role === 'admin' || pub.pos_produit_inconnu !== '0';
   const [panier, setPanier] = useState<Panier[]>([]);
   const [client, setClient] = useState<Tiers | null>(null);
   const [remise, setRemise] = useState(0);
@@ -73,7 +74,8 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const [terme, setTerme] = useState('');
   const [famille, setFamille] = useState<number | ''>('');
   const [editRacc, setEditRacc] = useState(false);
-  const [dlg, setDlg] = useState<'paiement' | 'clients' | 'attente' | 'tickets' | 'cloture' | 'remise' | 'prix' | 'bilan' | 'manuel' | 'echange' | null>(null);
+  const [dlg, setDlg] = useState<'paiement' | 'clients' | 'attente' | 'tickets' | 'cloture' | 'remise' | 'prix' | 'bilan' | 'manuel' | 'echange' | 'inconnu' | null>(null);
+  const [inconnu, setInconnu] = useState('');
   const [prixLigne, setPrixLigne] = useState<number | null>(null);
   const [recu, setRecu] = useState<Recu | null>(null);
   const [echange, setEchange] = useState<Echange | null>(null);
@@ -137,7 +139,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
     if (!v) return;
     try {
       const r = await appel<Art[]>('pos_rechercher', { terme: v, tiers_id: client?.id });
-      if (r.length === 1) { ajouter(r[0], r[0].qte_defaut || 1); setTerme(''); } else if (!r.length) setErreur(`${v} : ${t('aucun')}`);
+      if (r.length === 1) { ajouter(r[0], r[0].qte_defaut || 1); setTerme(''); } else if (!r.length) { setErreur(`${v} : ${t('aucun')}`); if (inconnuOk) { setInconnu(/^\d{6,14}$/.test(v) ? v : ''); setDlg('inconnu'); } }
     } catch (x) { setErreur(msg(x)); }
   };
 
@@ -338,6 +340,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
             <div className="pied"><button className="gros" onClick={() => imprimer({ ...recu.document, rendu: recu.rendu })}>{t('imprimer')}</button><button className="primaire gros" onClick={nouvelleVente} autoFocus>{t('nouvelle_vente')}</button></div>
           </Modal>
         )}
+        {dlg === 'inconnu' && <ProduitInconnu code={inconnu} onClose={() => { setDlg(null); refocus(); }} onCree={(a) => { ajouter(a as unknown as Art); setTerme(''); setDlg(null); }} />}
         {dlg === 'tickets' && <Tickets peutAnnuler={peutAnnuler} onClose={() => { setDlg(null); onChange(); }} onImprimer={imprimer} />}
         {dlg === 'bilan' && <RapportCaisse bilan={session} onClose={() => setDlg(null)} onImprimer={(b) => imprimer({ rapport: b })} />}
         {dlg === 'cloture' && <Cloture session={session} onClose={() => setDlg(null)} onFait={onChange} onImprimer={(b) => imprimer({ rapport: b })} />}
@@ -595,5 +598,27 @@ function Ticket({ doc, pub }: { doc: any; pub: Pub }) {
       {doc.rendu > 0 && <div className="lg"><span>{t('rendu')}</span><span>{fmt(doc.rendu)}</span></div>}
       <hr /><div className="centre">{pub.ticket_pied}</div>
     </div>
+  );
+}
+
+/** Produit absent de la base : l'agent le saisit pour continuer la vente ; l'acheteur le retrouvera dans les produits à compléter. */
+function ProduitInconnu({ code, onClose, onCree }: { code: string; onClose: () => void; onCree: (a: { id: number }) => void }) {
+  const t = useT();
+  const [f, setF] = useState({ code_barre: code, designation: '', prix_ttc: '', tva_taux: '19' });
+  const [e, setE] = useState('');
+  const [tvas] = useCharge<{ id: number; taux: number }[]>(() => appel('tva_liste'), [], []);
+  const creer = async () => {
+    try { onCree(await appel<{ id: number }>('pos_produit_inconnu', { ...f, prix_ttc: Number(f.prix_ttc), tva_taux: Number(f.tva_taux) })); } catch (x) { setE(msg(x)); }
+  };
+  return (
+    <Modal titre={t('pi_titre')} onClose={onClose}>
+      <Erreur texte={e} />
+      <p className="doux">{t('pi_aide')}</p>
+      <label className="champ"><span>{t('pi_code')}</span><input dir="ltr" value={f.code_barre} onChange={(ev) => setF({ ...f, code_barre: ev.target.value })} /></label>
+      <label className="champ"><span>{t('designation')}</span><input autoFocus value={f.designation} onChange={(ev) => setF({ ...f, designation: ev.target.value })} /></label>
+      <label className="champ"><span>{t('pi_prix')}</span><input type="number" inputMode="decimal" step="any" value={f.prix_ttc} onChange={(ev) => setF({ ...f, prix_ttc: ev.target.value })} onKeyDown={(ev) => ev.key === 'Enter' && creer()} /></label>
+      <label className="champ"><span>{t('tva')} %</span><select value={f.tva_taux} onChange={(ev) => setF({ ...f, tva_taux: ev.target.value })}>{(tvas.length ? tvas : [{ id: 0, taux: 19 }]).map((x) => <option key={x.id} value={x.taux}>{x.taux}</option>)}</select></label>
+      <div className="pied"><button onClick={onClose}>{t('annuler')}</button><button className="primaire gros" disabled={!f.designation.trim() || !(Number(f.prix_ttc) > 0)} onClick={creer}>{t('pi_ajouter')}</button></div>
+    </Modal>
   );
 }

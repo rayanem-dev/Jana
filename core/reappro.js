@@ -1,0 +1,137 @@
+// Achats intelligents : alertes de stock persistantes (report / désactivation), commande fournisseur pré-remplie
+// avec le fournisseur habituel et les quantités des commandes précédentes, produits inconnus saisis en caisse.
+import { transaction } from './db.js';
+
+const arrondi3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
+const arrondi2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+export function creerReappro(db, api, o) {
+  const { autoriser, params, q, un, run, num, erreur, aujourdhui } = o;
+
+  /** Articles dont le stock a atteint le seuil d'alerte, avec leur état (à commander, en commande, reporté, désactivé…). */
+  function alertes() {
+    const aujour = aujourdhui();
+    const rows = q(`SELECT a.id, a.code, a.designation_fr, a.designation_ar, a.seuil_alerte, a.stock_critique, a.stock_max, a.prix_achat, a.cmp, a.dernier_prix_achat, a.unite, a.provisoire,
+        COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS qte,
+        COALESCE((SELECT SUM(l.qte) FROM lignes l JOIN documents d ON d.id = l.document_id
+          WHERE l.article_id = a.id AND d.type = 'CA' AND d.statut <> 'annule'
+            AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide')),0) AS commandee,
+        (SELECT COALESCE(SUM(l.qte),0) FROM lignes l JOIN documents d ON d.id = l.document_id WHERE l.article_id = a.id AND d.type = 'CA' AND d.statut = 'brouillon') AS en_brouillon,
+        s.statut AS suspendu, s.jusqua
+      FROM articles a LEFT JOIN alertes_stock s ON s.article_id = a.id
+      WHERE a.actif = 1 AND a.suivi_stock = 1 AND (a.seuil_alerte > 0 OR a.stock_critique > 0)`);
+    return rows.filter((r) => r.qte <= Math.max(r.seuil_alerte, r.stock_critique)).map((r) => {
+      const habituel = fournisseurHabituel(r.id);
+      const cible = r.stock_max > 0 ? r.stock_max : Math.max(r.seuil_alerte, r.stock_critique) * 2;
+      const manque = Math.max(0, arrondi3(cible - r.qte));
+      let etat = 'a_commander';
+      if (r.suspendu === 'desactive') etat = 'desactive';
+      else if (r.suspendu === 'reporte' && (!r.jusqua || r.jusqua >= aujour)) etat = 'reporte';
+      else if (r.commandee - r.en_brouillon >= manque - 1e-9 && manque > 0) etat = 'en_commande';
+      else if (!habituel) etat = 'sans_fournisseur';
+      return { ...r, critique: r.stock_critique > 0 && r.qte <= r.stock_critique, manque, fournisseur_id: habituel?.tiers_id ?? null, fournisseur: habituel?.nom ?? null, origine_fournisseur: habituel?.origine ?? null, etat };
+    });
+  }
+
+  /** Fournisseur habituel d'un article : le plus fréquent sur les achats validés des 12 derniers mois, à défaut le fournisseur principal de la fiche. */
+  function fournisseurHabituel(articleId) {
+    const h = un(`SELECT d.tiers_id, t.nom_fr AS nom, COUNT(*) AS n, MAX(d.date) AS dernier
+        FROM lignes l JOIN documents d ON d.id = l.document_id JOIN tiers t ON t.id = d.tiers_id
+        WHERE l.article_id = ? AND d.domaine = 'A' AND d.type IN ('BR','FF','CA') AND d.statut IN ('valide','brouillon') AND d.type <> 'AF'
+          AND d.date >= date('now','-12 months')
+        GROUP BY d.tiers_id ORDER BY n DESC, dernier DESC LIMIT 1`, articleId);
+    if (h) return { tiers_id: h.tiers_id, nom: h.nom, origine: 'historique' };
+    const f = un('SELECT af.tiers_id, t.nom_fr AS nom FROM article_fournisseurs af JOIN tiers t ON t.id = af.tiers_id WHERE af.article_id = ? ORDER BY af.principal DESC, af.id LIMIT 1', articleId);
+    return f ? { tiers_id: f.tiers_id, nom: f.nom, origine: 'fiche' } : null;
+  }
+
+  /** Quantité commandée la dernière fois à ce fournisseur pour cet article (commande ou réception). */
+  const derniereQte = (articleId, fournisseurId) => un(`SELECT l.qte, l.prix_ht, d.date FROM lignes l JOIN documents d ON d.id = l.document_id
+      WHERE l.article_id = ? AND d.tiers_id = ? AND d.domaine = 'A' AND d.type IN ('CA','BR','FF') AND d.statut IN ('valide','brouillon') AND l.qte > 0
+      ORDER BY d.date DESC, d.id DESC LIMIT 1`, articleId, fournisseurId);
+
+  // La création d'un produit provisoire par la caisse, et sa mise à jour par l'acheteur, sont des actes prévus : les droits sont vérifiés ici.
+  const interne = (user) => ({ id: user.id, login: user.login, role: 'admin' });
+  const coutDe = (a) => (a.dernier_prix_achat > 0 ? a.dernier_prix_achat : a.cmp > 0 ? a.cmp : a.prix_achat);
+
+  return {
+    /** Tableau des alertes : tout ce qui est sous le seuil, avec son état. */
+    reappro_instance(_a, user) {
+      autoriser(user, 'achats');
+      const l = alertes();
+      return { articles: l, resume: { a_commander: l.filter((x) => x.etat === 'a_commander').length, sans_fournisseur: l.filter((x) => x.etat === 'sans_fournisseur').length, en_commande: l.filter((x) => x.etat === 'en_commande').length, reportes: l.filter((x) => x.etat === 'reporte').length, desactives: l.filter((x) => x.etat === 'desactive').length, provisoires: un('SELECT COUNT(*) AS n FROM articles WHERE provisoire = 1').n } };
+    },
+
+    /**
+     * Commande pré-remplie pour un fournisseur : ses articles en alerte, avec la quantité de sa dernière commande
+     * (à défaut, ce qu'il faut pour atteindre le stock cible). Rien n'est enregistré : l'acheteur ajuste puis valide.
+     */
+    reappro_proposition({ fournisseur_id }, user) {
+      autoriser(user, 'achats');
+      const lignes = alertes().filter((a) => a.etat === 'a_commander' && a.fournisseur_id === Number(fournisseur_id)).map((a) => {
+        const der = derniereQte(a.id, Number(fournisseur_id));
+        const prix = der?.prix_ht > 0 ? der.prix_ht : coutDe(a);
+        const tva = un('SELECT t.taux FROM articles x LEFT JOIN tva t ON t.id = x.tva_id WHERE x.id = ?', a.id)?.taux ?? 0;
+        const qte = der ? Math.max(der.qte, arrondi3(a.manque - a.commandee)) : arrondi3(a.manque - a.commandee);
+        return { article_id: a.id, article_code: a.code, designation: a.designation_fr, qte: Math.max(1, qte), prix_ht: arrondi2(prix), tva_taux: tva, stock: a.qte, seuil: a.seuil_alerte, critique: a.critique, derniere_qte: der?.qte ?? null, derniere_date: der?.date ?? null, source: der ? 'historique' : 'calcul' };
+      });
+      return { fournisseur_id: Number(fournisseur_id), lignes };
+    },
+
+    /** Reporte (jusqu'à une date), désactive ou réactive l'alerte d'un article ; ou lui attribue un nouveau fournisseur. */
+    alerte_statut({ article_id, statut, jusqua = null, note = null, fournisseur_id = null }, user) {
+      autoriser(user, 'achats', true);
+      if (!un('SELECT 1 AS x FROM articles WHERE id = ?', article_id)) erreur('Article introuvable');
+      return transaction(db, () => {
+        if (fournisseur_id) {
+          run('UPDATE article_fournisseurs SET principal = 0 WHERE article_id = ?', article_id);
+          const ex = un('SELECT id FROM article_fournisseurs WHERE article_id = ? AND tiers_id = ?', article_id, fournisseur_id);
+          if (ex) run('UPDATE article_fournisseurs SET principal = 1 WHERE id = ?', ex.id);
+          else run('INSERT INTO article_fournisseurs (article_id, tiers_id, principal) VALUES (?,?,1)', article_id, fournisseur_id);
+        }
+        if (statut === 'actif') run('DELETE FROM alertes_stock WHERE article_id = ?', article_id);
+        else if (statut === 'reporte' || statut === 'desactive') {
+          if (statut === 'reporte' && !/^\d{4}-\d{2}-\d{2}$/.test(String(jusqua || ''))) erreur('Date de fin du report invalide');
+          run("INSERT INTO alertes_stock (article_id, statut, jusqua, note, maj) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(article_id) DO UPDATE SET statut = excluded.statut, jusqua = excluded.jusqua, note = excluded.note, maj = excluded.maj", article_id, statut, statut === 'reporte' ? jusqua : null, note);
+        } else if (statut) erreur('Statut inconnu');
+        return { ok: true };
+      });
+    },
+
+    // ---------- Produits inconnus saisis en caisse ----------
+    /** Caisse : article provisoire créé à la volée (code-barres inconnu), vendable tout de suite, à compléter par l'acheteur. */
+    pos_produit_inconnu({ code_barre = '', designation, prix_ttc, tva_taux = 19 }, user) {
+      autoriser(user, 'caisse', true);
+      if (params().pos_produit_inconnu === '0' && user.role !== 'admin') erreur('Création de produit en caisse non autorisée');
+      const des = String(designation || '').trim();
+      if (!des) erreur('Désignation obligatoire');
+      const ttc = num(prix_ttc);
+      if (!(ttc > 0)) erreur('Prix invalide');
+      const cb = String(code_barre || '').trim();
+      if (cb) {
+        const ex = un('SELECT id FROM articles WHERE code_barre = ? OR code = ?', cb, cb);
+        if (ex) erreur('Ce code-barres existe déjà : cherchez-le dans la liste');
+      }
+      const tva = un('SELECT id, taux FROM tva WHERE taux = ?', num(tva_taux)) || un('SELECT id, taux FROM tva ORDER BY taux DESC LIMIT 1');
+      const code = cb || `PROV${Date.now().toString(36).toUpperCase()}`;
+      const a = api.articles_enregistrer({ code, code_barre: cb || undefined, designation_fr: des, tva_id: tva.id, prix_vente: arrondi2(ttc / (1 + tva.taux / 100)), provisoire: 1, provisoire_le: aujourdhui(), provisoire_par: user.login }, interne(user));
+      return { id: a.id, code, designation_fr: des };
+    },
+
+    /** Acheteur : produits créés en caisse, avec les ventes déjà faites, à compléter. */
+    articles_provisoires(_a, user) {
+      autoriser(user, 'achats');
+      return q(`SELECT a.id, a.code, a.code_barre, a.designation_fr, a.designation_ar, a.prix_vente, a.provisoire_le, a.provisoire_par, a.famille_id, a.tva_id, a.prix_achat,
+          COALESCE((SELECT SUM(l.qte) FROM lignes l JOIN documents d ON d.id = l.document_id WHERE l.article_id = a.id AND d.statut = 'valide' AND d.domaine = 'V'),0) AS vendu,
+          COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS stock
+        FROM articles a WHERE a.provisoire = 1 ORDER BY a.provisoire_le DESC, a.id DESC`);
+    },
+    /** L'acheteur complète la fiche (désignations, famille, prix d'achat…) : le produit devient un article normal. */
+    article_completer({ id, ...champs }, user) {
+      autoriser(user, 'achats', true);
+      const a = un('SELECT * FROM articles WHERE id = ? AND provisoire = 1', id);
+      if (!a) erreur('Produit provisoire introuvable');
+      return api.articles_enregistrer({ ...champs, id, provisoire: 0 }, interne(user));
+    },
+  };
+}
