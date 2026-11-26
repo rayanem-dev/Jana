@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('gc', {
   testerServeur: (url) => ipcRenderer.invoke('tester_serveur', url),
   horsLigne: { etat: () => ipcRenderer.invoke('hors_ligne_etat'), acquitter: () => ipcRenderer.invoke('hors_ligne_acquitter') },
   essai: () => ipcRenderer.invoke('essai_etat'),
-  licence: { activer: (code) => ipcRenderer.invoke('licence_activer', code), verifier: () => ipcRenderer.invoke('licence_verifier'), machine: () => ipcRenderer.invoke('licence_machine') },
+  licence: { compte: (o) => ipcRenderer.invoke('licence_compte', o), quitterDemo: () => ipcRenderer.invoke('demo_quitter'), activer: (code) => ipcRenderer.invoke('licence_activer', code), verifier: () => ipcRenderer.invoke('licence_verifier'), machine: () => ipcRenderer.invoke('licence_machine') },
   maj: {
     etat: () => ipcRenderer.invoke('maj_etat'), verifier: () => ipcRenderer.invoke('maj_verifier'), telecharger: () => ipcRenderer.invoke('maj_telecharger'),
     planifier: (o) => ipcRenderer.invoke('maj_planifier', o), appliquer: () => ipcRenderer.invoke('maj_appliquer'), config: (c) => ipcRenderer.invoke('maj_config', c),

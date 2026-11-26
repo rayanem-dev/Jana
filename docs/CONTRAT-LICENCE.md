@@ -2,7 +2,7 @@
 
 À écrire côté jawladev.com (PHP + MySQL). Jana ne parle qu'à ce service pour la licence ; **aucune donnée commerciale** n'est transmise.
 
-Adresse de base : `https://jana.jawladev.com/api/licence` (constante `URL_LICENCE` dans `electron/licence.js`) ; les routes sont `…/activer` et `…/verifier`.
+Le service est **écrit et testé** dans `service/` (voir `docs/SERVICE.md`). Adresse de base des licences : `https://jana.jawladev.com/api/licence` (`URL_LICENCE` dans `electron/licence.js`) ; routes `…/activer` et `…/verifier`. Mises à jour : `…/api/maj`. Sauvegardes : `…/api/sauvegarde/*`.
 
 ## Clés
 - `node outils/licence-cles.mjs` fabrique le couple Ed25519 **une seule fois**.
@@ -23,10 +23,11 @@ Charge JSON :
 | `machine` | empreinte du PC principal (fournie à l'activation) |
 | `tolerance_j` | jours sans vérification en ligne avant lecture seule (défaut 7) |
 
-## `POST /activer`
-Corps : `{ "code": "XXXX-XXXX-XXXX", "machine": "<empreinte>", "nom_pc": "...", "version": "0.4.0" }`
-- Le `code` est remis au client à l'achat (usage unique par licence ; une réactivation sur un autre PC est autorisée depuis le panneau d'administration JawlaDev, ce qui invalide l'ancienne `machine`).
-- Succès : `{ "jeton": "..." }` · Échec : `{ "erreur": "Code inconnu" }` (HTTP 4xx).
+## `POST /licence/activer` (connexion par compte)
+Corps : `{ "identifiant": "nour", "mdp": "…", "machine": "<empreinte>", "nom_pc": "...", "version": "0.5.0" }`
+- Le client saisit **l'identifiant et le mot de passe de son compte** (créé par vous dans l'administration). La licence (durée, nombre de postes, espace de sauvegarde) est celle de son offre. Elle se lie au **premier PC** ; une réactivation sur un autre PC se fait par « Libérer le PC » dans l'administration.
+- **`demo` / `demo`** : renvoie un jeton de **démonstration** (`demo: true`, `duree_demo_min`, par défaut 20, réglable dans l'administration). Jana ouvre alors la base fictive remise à zéro à chaque échéance, sans sauvegarde, export ni partage.
+- Succès : `{ "jeton": "...", "client": "…", "places": 5, "expire": "2027-11-26" }` · Échec : `{ "erreur": "…" }` (401 identifiants, 403 sans licence / expirée, 409 autre PC, 429 trop d'essais).
 
 ## `POST /verifier` (une fois par jour, par le PC principal)
 Corps : `{ "id": "L-2026-0042", "machine": "<empreinte>", "version": "0.4.0", "postes": 3 }`

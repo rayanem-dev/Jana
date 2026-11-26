@@ -1,0 +1,19 @@
+<?php
+declare(strict_types=1);
+// Point d'entrée de l'API : /api/<route>. Toute la logique est dans src/Service.php.
+require __DIR__ . '/../../src/Config.php';
+require __DIR__ . '/../../src/Db.php';
+require __DIR__ . '/../../src/Jeton.php';
+require __DIR__ . '/../../src/Service.php';
+require __DIR__ . '/../../src/Admin.php';
+
+use Jana\{Db, Service};
+
+header('X-Content-Type-Options: nosniff');
+$chemin = preg_replace('#^.*?/api/#', '/', parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
+$entetes = function_exists('getallheaders') ? getallheaders() : [];
+try { Db::migrer(); [$code, $h, $corps] = Service::traiter($_SERVER['REQUEST_METHOD'] ?? 'GET', $chemin, $_GET, $entetes, file_get_contents('php://input') ?: '', $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'); }
+catch (Throwable $e) { error_log('[jana] ' . $e->getMessage()); [$code, $h, $corps] = Service::json(['erreur' => 'Erreur interne du service'], 500); }
+http_response_code($code);
+foreach ($h as $k => $v) header("$k: $v");
+if (is_array($corps) && isset($corps['fichier'])) { readfile($corps['fichier']); } elseif (is_array($corps)) { echo json_encode($corps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); } else { echo $corps; }

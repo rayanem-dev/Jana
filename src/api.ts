@@ -57,8 +57,8 @@ declare global {
         planifier: (o: { heure?: string; annuler?: boolean }) => Promise<EtatMaj & { erreur?: string }>; appliquer: () => Promise<EtatMaj & { erreur?: string }>;
         config: (c: Partial<EtatMaj['config']>) => Promise<EtatMaj & { erreur?: string }>;
       };
-      essai: () => Promise<{ essai: boolean; fin: number; duree: number }>;
-      licence: { activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
+      essai: () => Promise<{ essai: boolean; fin: number; duree: number; licence_demo?: boolean }>;
+      licence: { compte: (o: { identifiant: string; mdp: string }) => Promise<{ ok?: boolean; demo?: boolean; test?: boolean; erreur?: string; etat?: string; places?: number; expire?: string; client?: string }>; quitterDemo: () => Promise<{ ok?: boolean; erreur?: string }>; activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
       materiel: {
         lire: () => Promise<Materiel>; ecrire: (m: Partial<Materiel>) => Promise<Materiel & { erreur?: string }>;
         imprimantes: () => Promise<{ nom: string; affiche: string; defaut: boolean }[]>;

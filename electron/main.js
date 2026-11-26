@@ -16,7 +16,7 @@ import { sauvegardeDue, prochaineSauvegarde, heureValide } from '../core/planifi
 import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, etatInternet, envoyerInternet, listerInternet, telechargerInternet, purgerInternet } from './sauvegarde-distante.js';
 import { verifierIntegrite } from '../core/integrite.js';
 import { CLE_PUBLIQUE } from '../core/cle-publique.js';
-import { empreinteMachine } from '../core/licence.js';
+import { empreinteMachine, verifierLicence } from '../core/licence.js';
 import { amorcerDemo } from '../core/demo.js';
 import { creerGestionnaire } from './licence.js';
 import { creerHorsLigne } from './horsligne.js';
@@ -54,8 +54,20 @@ const INTROUVABLE = 'Serveur introuvable : vérifiez que le PC principal est all
 
 // Version d'essai : installateur à part (electron/mode.json), base en mémoire remise à zéro toutes les 20 minutes.
 const lireMode = () => { try { return JSON.parse(fs.readFileSync(path.join(dossier, 'mode.json'), 'utf8')).mode; } catch { return 'normal'; } };
-const essai = lireMode() === 'essai';
-const DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || 20 * 60e3;   // la variable n'agit qu'en développement
+let essai = lireMode() === 'essai';
+let licenceDemo = false;              // démonstration décidée par la licence (identifiant demo) : un seul installateur pour tout
+let DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || 20 * 60e3;   // la variable n'agit qu'en développement
+const fichierLicence = () => path.join(app.getPath('userData'), 'licence.json');
+/** La licence enregistrée sur ce PC est-elle une démonstration ? (durée tirée du jeton signé ; en test sans clé : marqueur local) */
+function demoParLicence() {
+  try {
+    const d = JSON.parse(fs.readFileSync(fichierLicence(), 'utf8'));
+    if (!CLE_PUBLIQUE) return d.demo_local ? { duree: 20 } : null;
+    if (!d.jeton) return null;
+    const c = verifierLicence(d.jeton, CLE_PUBLIQUE);
+    return c.demo && c.machine === empreinteMachine(idMachine()) ? { duree: Number(c.duree_demo_min) || 20 } : null;
+  } catch { return null; }
+}
 let essaiFin = 0;
 let gestionnaireLicence = null;
 
@@ -153,7 +165,24 @@ ipcMain.handle('hors_ligne_etat', async () => {
   const m = modulePoste(); await m.verifierRetour(); return m.etat();
 });
 ipcMain.handle('hors_ligne_acquitter', () => (config?.role === 'poste' ? modulePoste().acquitter() : false));
-ipcMain.handle('essai_etat', () => ({ essai, fin: essaiFin, duree: DUREE_ESSAI }));
+ipcMain.handle('essai_etat', () => ({ essai, fin: essaiFin, duree: DUREE_ESSAI, licence_demo: licenceDemo }));
+const apiVide = () => ({ _param: () => undefined, _param_ecrire() {}, _lic: {}, postes_liste: () => ({ utilises: 1 }) });
+const relancer = () => setTimeout(() => { app.relaunch(); app.exit(0); }, 500);
+/** Connexion avec un compte Jana, avant toute configuration : active la licence, ou relance Jana en mode démonstration. */
+ipcMain.handle('licence_compte', async (_e, { identifiant, mdp }) => {
+  if (essai && !licenceDemo) return { erreur: 'Indisponible dans cette version d\'essai' };
+  if (!CLE_PUBLIQUE) {   // version de test, sans protection : la démonstration est locale, tout autre compte est accepté sans vérification
+    if (String(identifiant).toLowerCase() === 'demo' && mdp === 'demo') { fs.mkdirSync(app.getPath('userData'), { recursive: true }); fs.writeFileSync(fichierLicence(), JSON.stringify({ demo_local: true })); relancer(); return { ok: true, demo: true }; }
+    return { ok: true, test: true };
+  }
+  const g = gestionnaireLicence || creerGestionnaire({ dossier: app.getPath('userData'), api: apiVide(), cle: CLE_PUBLIQUE, machine: empreinteMachine(idMachine()), nomPc: os.hostname(), version: app.getVersion() });
+  try { const r = await g.activerCompte({ identifiant, mdp }); if (r.demo) { relancer(); return { ok: true, demo: true }; } return { ok: true, etat: r.etat, places: r.places, expire: r.expire, client: r.client }; } catch (x) { return { erreur: x.message }; }
+});
+ipcMain.handle('demo_quitter', () => {
+  if (!licenceDemo) return { erreur: 'Pas en démonstration' };
+  try { const d = JSON.parse(fs.readFileSync(fichierLicence(), 'utf8')); delete d.jeton; delete d.demo_local; fs.writeFileSync(fichierLicence(), JSON.stringify(d)); } catch { /* aucun fichier */ }
+  relancer(); return { ok: true };
+});
 ipcMain.handle('licence_activer', async (_e, code) => {
   if (!estAdmin() || !gestionnaireLicence) return { erreur: 'À faire sur le PC principal, par un administrateur' };
   try { return { ok: await gestionnaireLicence.activer(code) }; } catch (e) { return { erreur: e.message }; }
@@ -599,6 +628,7 @@ app.whenReady().then(async () => {
     try { ecarts = verifierIntegrite(path.join(dossier, '..'), JSON.parse(fs.readFileSync(path.join(dossier, 'integrite.json'), 'utf8'))); } catch { /* ecarts garde la valeur d'erreur */ }
     if (ecarts.length) { dialog.showErrorBox('Jana', 'Les fichiers de l\'application ont été modifiés ou sont incomplets. Réinstallez Jana.'); app.exit(1); return; }
   }
+  if (!essai) { const dm = demoParLicence(); if (dm) { essai = true; licenceDemo = true; DUREE_ESSAI = (!app.isPackaged && Number(process.env.JANA_ESSAI_MS)) || dm.duree * 60e3; } }
   if (essai) {
     config = { role: 'principal', partage: false };
     await lancerPrincipal();

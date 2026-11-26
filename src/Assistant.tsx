@@ -33,7 +33,7 @@ export function SelecteurLangue() {
 
 export default function Assistant({ dem, onUser, onPoste }: { dem: Demarrage; onUser: (u: User) => void; onPoste: () => void }) {
   const t = useT();
-  const [etape, setEtape] = useState<'role' | 'admin' | 'poste' | 'catalogue'>(dem.role === 'principal' ? 'admin' : 'role');
+  const [etape, setEtape] = useState<'role' | 'compte' | 'admin' | 'poste' | 'catalogue'>(dem.role === 'principal' ? 'admin' : 'role');
   const [cree, setCree] = useState<User | null>(null);
   return (
     <div className="connexion">
@@ -44,10 +44,11 @@ export default function Assistant({ dem, onUser, onPoste }: { dem: Demarrage; on
         {etape === 'role' && (
           <>
             <p>{t('as_role_q')}</p>
-            <button className="choix" onClick={() => setEtape('admin')}><strong>{t('as_principal')}</strong><span>{t('as_principal_d')}</span></button>
+            <button className="choix" onClick={() => setEtape('compte')}><strong>{t('as_principal')}</strong><span>{t('as_principal_d')}</span></button>
             <button className="choix" onClick={() => setEtape('poste')}><strong>{t('as_poste')}</strong><span>{t('as_poste_d')}</span></button>
           </>
         )}
+        {etape === 'compte' && <Compte onSuite={() => setEtape('admin')} onRetour={() => setEtape('role')} />}
         {etape === 'admin' && <Principal dem={dem} onUser={(u) => { setCree(u); setEtape('catalogue'); }} onRetour={dem.role ? undefined : () => setEtape('role')} />}
         {etape === 'catalogue' && cree && (
           <>
@@ -159,5 +160,36 @@ export function MiseAJour({ dem, onChanger }: { dem: Demarrage; onChanger: () =>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Connexion au compte Jana : active la licence du client, ou ouvre la démonstration (identifiant demo, mot de passe demo). */
+function Compte({ onSuite, onRetour }: { onSuite: () => void; onRetour: () => void }) {
+  const t = useT();
+  const [f, setF] = useState({ identifiant: '', mdp: '' });
+  const [e, setE] = useState('');
+  const [etat, setEtat] = useState<'' | 'attente' | 'demo' | 'test'>('');
+  const entrer = async (ev?: React.FormEvent, o = f) => {
+    ev?.preventDefault(); setE(''); setEtat('attente');
+    const r = await window.gc!.licence.compte(o);
+    if (r.erreur) { setE(r.erreur); setEtat(''); return; }
+    if (r.demo) { setEtat('demo'); return; }          // Jana redémarre en mode démonstration
+    setEtat(r.test ? 'test' : ''); onSuite();
+  };
+  if (etat === 'demo') return <p className="doux">{t('ac_redemarrage')}</p>;
+  return (
+    <form onSubmit={entrer} className="grille-form">
+      <h2>{t('ac_titre')}</h2>
+      <p className="doux">{t('ac_aide')}</p>
+      <Erreur texte={e} />
+      <label className="champ"><span>{t('ac_identifiant')}</span><input value={f.identifiant} onChange={(ev) => setF({ ...f, identifiant: ev.target.value })} autoFocus autoComplete="username" required /></label>
+      <label className="champ"><span>{t('mdp')}</span><input type="password" value={f.mdp} onChange={(ev) => setF({ ...f, mdp: ev.target.value })} autoComplete="current-password" required /></label>
+      <div className="actions">
+        <button type="button" onClick={onRetour}>{t('as_retour')}</button>
+        <button type="button" onClick={() => entrer(undefined, { identifiant: 'demo', mdp: 'demo' })} disabled={etat === 'attente'}>{t('ac_demo')}</button>
+        <button className="primaire" type="submit" disabled={etat === 'attente'}>{t('connexion')}</button>
+      </div>
+      <p className="doux petit">{t('ac_demo_aide')}</p>
+    </form>
   );
 }

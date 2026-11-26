@@ -72,7 +72,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
         <SelecteurLangue />
         <Marque grand />
         <p className="slogan">{t('slogan')}</p>
-        {essai && <><CompteARebours reste={essai.reste} /><p className="doux petit">{t('essai_acces')}</p></>}
+        {essai && <><CompteARebours reste={essai.reste} licenceDemo={essai.licenceDemo} /><p className="doux petit">{t('essai_acces')}</p></>}
         <Erreur texte={e} />
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>

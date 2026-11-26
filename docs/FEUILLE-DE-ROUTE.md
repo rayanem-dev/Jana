@@ -79,7 +79,9 @@ Statut : **phases A à F codées et testées sous Linux** (reste : validation su
 | Journal d'audit (qui a fait quoi), dérogations tracées avec le nom du responsable | **Fait** (`core/audit.js`, Paramètres → Journal d'audit) |
 | Sauvegarde planifiée (heure réglable, rattrapage), FTP / FTPS, Internet (espace client), copies chiffrées, restauration depuis le serveur | **Fait** ; à valider sur Windows (DPAPI) et contre le vrai serveur Jana |
 | Import Excel / CSV : articles, clients, fournisseurs (aperçu, correspondance de colonnes, soldes de reprise) ; catalogue de démarrage | **Fait** |
-| Licence récupérée sur `jana.jawladev.com`, nombre de postes dans la licence | Contrat à jour ; **service à écrire côté serveur** |
+| Licence récupérée sur `jana.jawladev.com` (compte + mot de passe, `demo`/`demo`), nombre de postes dans la licence, démonstration pilotée par la licence (un seul installateur) | **Fait** : service dans `service/` (testé), côté application fait ; reste la mise en ligne (voir `docs/SERVICE.md`) |
+| Mises à jour automatiques (détection, téléchargement signé, redistribution aux postes, installation planifiée à minuit ou immédiate) | **Fait** |
+| État Z complet, charges, pertes, coffre ; inventaire ; reprise du ticket ; vérificateur de prix ; carte fidélité ; vente au poids / montant | **Fait** |
 | Migration directe depuis TechPOS, Logicom, Intellix, Cirta | **En attente d'échantillons** (base TechPOS remplie, bases Intellix et Cirta) ; en attendant : export Excel/CSV puis import |
 
 ### Règles d'achat appliquées par défaut (réglables dans les paramètres)

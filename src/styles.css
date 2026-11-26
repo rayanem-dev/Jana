@@ -247,3 +247,5 @@ label.bouton { display: inline-block; cursor: pointer; border: 1px solid var(--b
 .mapping { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; }
 .options-import { display: grid; gap: 6px; margin: 10px 0; }
 textarea.zone-collage { width: 100%; min-height: 96px; margin-top: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }
+
+.assistant form { background: transparent; border: 0; padding: 0; box-shadow: none; width: 100%; display: grid; gap: 12px; }

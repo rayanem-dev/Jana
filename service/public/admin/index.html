@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jana · Administration</title>
+<style>
+  :root { color-scheme: light dark; --fond:#f4f6f9; --carte:#fff; --texte:#1c2733; --doux:#5d6b7a; --bord:#dde3ea; --accent:#1f8a7d; --alerte:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --fond:#0f1620; --carte:#18222f; --texte:#e6edf5; --doux:#93a3b5; --bord:#2a3748; --accent:#66bcaf; --alerte:#ff7b72; } }
+  * { box-sizing: border-box; } body { margin:0; font:14px/1.45 'Segoe UI',system-ui,sans-serif; background:var(--fond); color:var(--texte); }
+  header { background:#0f2039; color:#fff; padding:10px 16px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; } header b { font-size:17px; }
+  nav button { background:transparent; border:0; color:#cfd9e6; padding:7px 12px; border-radius:6px; cursor:pointer; } nav button.on { background:var(--accent); color:#fff; }
+  main { max-width:1100px; margin:16px auto; padding:0 16px; display:grid; gap:14px; }
+  .carte { background:var(--carte); border:1px solid var(--bord); border-radius:10px; padding:14px 16px; }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--bord); vertical-align:top; } th { color:var(--doux); font-size:12px; }
+  input,select,button { font:inherit; } input,select { padding:6px 8px; border:1px solid var(--bord); border-radius:6px; background:var(--carte); color:var(--texte); }
+  button.b { padding:6px 12px; border:1px solid var(--bord); border-radius:6px; background:var(--carte); color:var(--texte); cursor:pointer; } button.p { background:var(--accent); color:#fff; border-color:var(--accent); } button.d { color:var(--alerte); }
+  .ligne { display:flex; gap:8px; flex-wrap:wrap; align-items:end; } label { display:grid; gap:3px; font-size:12px; color:var(--doux); }
+  .err { color:var(--alerte); } .ok { color:#1a7f4b; } code { word-break:break-all; font-size:12px; }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; } .kpi div { background:var(--carte); border:1px solid var(--bord); border-radius:10px; padding:12px; } .kpi b { display:block; font-size:24px; }
+</style>
+</head>
+<body>
+<header><b>Jana · جنى — Administration</b><nav id="nav" hidden></nav><span id="msg"></span></header>
+<main id="m"></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (k) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[k]));
+let jeton = sessionStorage.getItem('jana_admin') || '';
+const info = (t, ko) => { const e = $('#msg'); e.textContent = t; e.className = ko ? 'err' : 'ok'; setTimeout(() => { e.textContent = ''; }, 4000); };
+async function api(chemin, corps, methode) {
+  const r = await fetch('/api/admin/' + chemin, { method: methode || (corps === undefined ? 'GET' : 'POST'), headers: { 'Content-Type': 'application/json', 'X-Admin': jeton }, body: corps === undefined ? undefined : JSON.stringify(corps) });
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.erreur || 'Erreur ' + r.status); return d;
+}
+const lier = (fn) => async (...a) => { try { await fn(...a); } catch (e) { info(e.message, true); } };
+const onglets = { tableau: 'Tableau de bord', clients: 'Clients', licences: 'Licences', offres: 'Offres', versions: 'Versions', reglages: 'Démonstration' };
+let courant = 'tableau';
+function menu() { $('#nav').hidden = false; $('#nav').innerHTML = Object.entries(onglets).map(([k, v]) => `<button class="${k === courant ? 'on' : ''}" data-k="${k}">${v}</button>`).join('') + '<button data-k="quitter">Quitter</button>'; }
+$('#nav').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; if (k === 'quitter') { sessionStorage.removeItem('jana_admin'); jeton = ''; location.reload(); } else { courant = k; afficher(); } };
+function connexion() {
+  $('#nav').hidden = true;
+  $('#m').innerHTML = '<div class="carte" style="max-width:360px;margin:40px auto"><h3>Connexion</h3><label>Mot de passe administrateur<input type="password" id="mdp" autofocus></label><p><button class="b p" id="ok">Entrer</button></p></div>';
+  const go = lier(async () => { const r = await api('login', { mdp: $('#mdp').value }); jeton = r.jeton; sessionStorage.setItem('jana_admin', jeton); afficher(); });
+  $('#ok').onclick = go; $('#mdp').onkeydown = (e) => e.key === 'Enter' && go();
+}
+const afficher = lier(async () => {
+  if (!jeton) return connexion();
+  menu();
+  try { await vues[courant](); } catch (e) { if (/session/i.test(e.message)) { jeton = ''; sessionStorage.removeItem('jana_admin'); connexion(); } else throw e; }
+});
+const vues = {
+  async tableau() {
+    const t = await api('tableau');
+    $('#m').innerHTML = `<div class="kpi"><div><b>${t.clients}</b>clients</div><div><b>${t.licences_actives}</b>licences actives</div><div><b>${t.expirent_30j}</b>expirent sous 30 j</div><div><b>${t.stockage_mo} Mo</b>de sauvegardes</div></div>
+      <div class="carte"><h3>Dernières vérifications</h3><table><tr><th>Quand (UTC)</th><th>Client</th><th>Licence</th><th>PC</th><th>Version</th><th>Postes</th></tr>${t.dernieres_activations.map((a) => `<tr><td>${esc(a.derniere)}</td><td>${esc(a.client)}</td><td>L-${a.licence_id}</td><td>${esc(a.nom_pc)}</td><td>${esc(a.version)}</td><td>${esc(a.postes)}</td></tr>`).join('')}</table></div>
+      <div class="carte"><h3>Clé publique de licence</h3><p>À coller dans <code>core/cle-publique.js</code> de l'application (elle n'est pas secrète).</p><pre><code>${esc(t.cle_publique)}</code></pre></div>`;
+  },
+  async clients() {
+    const [c, o] = [await api('clients'), await api('offres')];
+    $('#m').innerHTML = `<div class="carte"><h3>Nouveau client</h3><div class="ligne"><label>Identifiant<input id="i"></label><label>Mot de passe (8+)<input id="p" type="text"></label><label>Nom<input id="n"></label><label>E-mail<input id="e"></label><label>Téléphone<input id="t"></label><button class="b p" id="cr">Créer</button><button class="b" id="fi">Créer le client fictif « essai complet »</button></div></div>
+      <div class="carte"><h3>Clients</h3><table><tr><th>Identifiant</th><th>Nom</th><th>Contact</th><th>Licences</th><th></th></tr>${c.map((x) => `<tr><td>${esc(x.identifiant)}</td><td>${esc(x.nom)}</td><td>${esc(x.email)} ${esc(x.tel)}</td><td>${x.licences}</td><td><button class="b" data-lic="${x.id}">Nouvelle licence</button> <button class="b" data-mdp="${x.id}">Nouveau mot de passe</button></td></tr>`).join('')}</table></div>`;
+    $('#cr').onclick = lier(async () => { await api('clients', { identifiant: $('#i').value, mdp: $('#p').value, nom: $('#n').value, email: $('#e').value, tel: $('#t').value }); info('Client créé'); afficher(); });
+    $('#fi').onclick = lier(async () => { const r = await api('fictif', {}); alert(`Identifiant : ${r.identifiant}\nMot de passe : ${r.mdp || '(inchangé)'}\n${r.note}`); afficher(); });
+    $('#m').onclick = lier(async (ev) => {
+      const l = ev.target.dataset.lic, m = ev.target.dataset.mdp;
+      if (l) { const nom = prompt('Offre : ' + o.map((x) => x.id + '=' + x.nom + ' (' + x.places + ' postes)').join(', '), String(o[0]?.id)); if (nom) { const r = await api('licences', { client_id: Number(l), offre_id: Number(nom) }); info('Licence créée, expire le ' + r.expire); afficher(); } }
+      if (m) { const p = prompt('Nouveau mot de passe (8 caractères au moins) :'); if (p) { await api('clients/mdp', { id: Number(m), mdp: p }); info('Mot de passe changé'); } }
+    });
+  },
+  async licences() {
+    const l = await api('licences');
+    $('#m').innerHTML = `<div class="carte"><h3>Licences</h3><table><tr><th>N°</th><th>Client</th><th>Postes</th><th>Expire</th><th>Canal</th><th>PC activé</th><th>Dernière vérif.</th><th>Espace</th><th></th></tr>${l.map((x) => `<tr><td>L-${x.id}${x.fictive == 1 ? ' (fictive)' : ''}</td><td>${esc(x.client)}<br><small>${esc(x.identifiant)}</small></td><td>${x.places}</td><td>${esc(x.expire)}</td><td>${esc(x.canal)}</td><td><small>${esc(x.machine || '—')}</small></td><td>${esc(x.derniere_verif || '—')}</td><td>${(x.utilise / 1048576).toFixed(1)} / ${x.quota_mo} Mo</td>
+      <td>${x.revoquee == 1 ? '<b class="err">révoquée</b> <button class="b" data-act="rev0" data-id="' + x.id + '">Réactiver</button>' : '<button class="b d" data-act="rev1" data-id="' + x.id + '">Révoquer</button>'} <button class="b" data-act="pc" data-id="${x.id}">Libérer le PC</button> <button class="b" data-act="prol" data-id="${x.id}">Prolonger</button></td></tr>`).join('')}</table></div>`;
+    $('#m').onclick = lier(async (ev) => {
+      const a = ev.target.dataset.act, id = Number(ev.target.dataset.id); if (!a) return;
+      if (a === 'rev1' && confirm('Révoquer cette licence ? Jana passera en lecture seule à la prochaine vérification.')) await api('licences/revoquer', { id, revoquee: true });
+      if (a === 'rev0') await api('licences/revoquer', { id, revoquee: false });
+      if (a === 'pc' && confirm('Libérer le PC activé ? Le client pourra réactiver sur un autre ordinateur.')) await api('licences/liberer-pc', { id });
+      if (a === 'prol') { const d = prompt('Nouvelle date d\'expiration (AAAA-MM-JJ) :'); if (d) await api('licences/prolonger', { id, expire: d }); }
+      afficher();
+    });
+  },
+  async offres() {
+    const o = await api('offres');
+    $('#m').innerHTML = `<div class="carte"><h3>Offres</h3><table><tr><th>Nom</th><th>Postes</th><th>Espace (Mo)</th><th>Copies</th><th>Taille max / copie (Mo)</th><th>Durée (jours)</th><th></th></tr>${o.map((x) => `<tr data-id="${x.id}"><td><input value="${esc(x.nom)}" data-f="nom"></td>${['places', 'quota_mo', 'copies_max', 'taille_max_mo', 'duree_jours'].map((f) => `<td><input type="number" style="width:90px" value="${x[f]}" data-f="${f}"></td>`).join('')}<td><button class="b p" data-save="${x.id}">Enregistrer</button></td></tr>`).join('')}
+      <tr data-id=""><td><input placeholder="Nouvelle offre" data-f="nom"></td>${['places', 'quota_mo', 'copies_max', 'taille_max_mo', 'duree_jours'].map((f) => `<td><input type="number" style="width:90px" data-f="${f}"></td>`).join('')}<td><button class="b p" data-save="new">Ajouter</button></td></tr></table><p><small>Les licences déjà créées gardent les valeurs de leur offre au moment de la création.</small></p></div>`;
+    $('#m').onclick = lier(async (ev) => { const s = ev.target.dataset.save; if (!s) return; const tr = ev.target.closest('tr'); const d = {}; tr.querySelectorAll('input').forEach((i) => { d[i.dataset.f] = i.type === 'number' ? Number(i.value) : i.value; }); if (s !== 'new') d.id = Number(s); await api('offres', d); info('Offre enregistrée'); afficher(); });
+  },
+  async versions() {
+    const v = await api('versions');
+    $('#m').innerHTML = `<div class="carte"><h3>Publier une version</h3><p>Choisissez l'installateur (<code>Jana-Setup-x.y.z.exe</code>) : son empreinte est calculée et signée automatiquement.</p><div class="ligne"><label>Version<input id="v" placeholder="0.5.0"></label><label>Canal<select id="c"><option value="stable">Stable</option><option value="pilote">Pilote</option></select></label><label>Notes<input id="no" style="width:300px"></label><label>Fichier<input id="f" type="file" accept=".exe"></label><button class="b p" id="pub">Publier</button></div></div>
+      <div class="carte"><h3>Versions</h3><table><tr><th>Version</th><th>Canal</th><th>Notes</th><th>Taille</th><th>Publiée</th><th></th></tr>${v.map((x) => `<tr><td>${esc(x.version)}</td><td>${esc(x.canal)}</td><td>${esc(x.notes)}</td><td>${(x.taille / 1048576).toFixed(0)} Mo</td><td>${esc(x.publie_le)}</td><td><button class="b" data-id="${x.id}" data-a="${x.actif == 1 ? 0 : 1}">${x.actif == 1 ? 'Retirer' : 'Réactiver'}</button></td></tr>`).join('')}</table></div>`;
+    $('#pub').onclick = lier(async () => {
+      const f = $('#f').files[0]; if (!f) throw new Error('Choisissez le fichier'); info('Envoi en cours…');
+      const r = await fetch('/api/admin/versions/televerser?' + new URLSearchParams({ version: $('#v').value, canal: $('#c').value, notes: $('#no').value }), { method: 'POST', headers: { 'X-Admin': jeton }, body: f });
+      const d = await r.json(); if (!r.ok) throw new Error(d.erreur); info('Publiée : ' + d.version); afficher();
+    });
+    $('#m').onclick = lier(async (ev) => { const id = ev.target.dataset.id; if (id) { await api('versions/activer', { id: Number(id), actif: ev.target.dataset.a === '1' }); afficher(); } });
+  },
+  async reglages() {
+    const r = await api('reglages');
+    $('#m').innerHTML = `<div class="carte"><h3>Démonstration</h3><p>Un visiteur qui saisit <b>demo</b> / <b>demo</b> dans Jana obtient une session de démonstration limitée dans le temps (base remise à zéro, ni sauvegarde, ni export, ni partage).</p>
+      <div class="ligne"><label>Durée d'une session (minutes)<input id="d" type="number" min="1" max="240" value="${esc(r.demo_duree_min)}"></label><label>Démonstration<select id="a"><option value="1" ${r.demo_actif === '1' ? 'selected' : ''}>Active</option><option value="0" ${r.demo_actif !== '1' ? 'selected' : ''}>Désactivée</option></select></label><button class="b p" id="s">Enregistrer</button></div></div>`;
+    $('#s').onclick = lier(async () => { await api('reglages', { demo_duree_min: Number($('#d').value), demo_actif: $('#a').value === '1' }); info('Enregistré'); });
+  },
+};
+afficher();
+</script>
+</body>
+</html>

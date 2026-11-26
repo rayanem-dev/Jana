@@ -5,3 +5,6 @@ donnees/
 *.log
 electron/integrite.json
 release-essai/
+service/config.php
+service/stockage/*
+!service/stockage/.htaccess

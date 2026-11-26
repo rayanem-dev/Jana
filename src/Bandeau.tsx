@@ -6,7 +6,7 @@ const mmss = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}
 
 /** Version d'essai : compte à rebours avant la remise à zéro de la base (bureau uniquement). */
 export function useEssai() {
-  const [e, setE] = useState<{ essai: boolean; fin: number } | null>(null);
+  const [e, setE] = useState<{ essai: boolean; fin: number; licence_demo?: boolean } | null>(null);
   const [reste, setReste] = useState(0);
   useEffect(() => { void window.gc?.essai().then((x) => { setE(x); if (x.essai) document.body.dataset.essai = '1'; }); }, []);
   useEffect(() => {
@@ -14,13 +14,13 @@ export function useEssai() {
     const f = () => setReste(Math.max(0, e.fin - Date.now()));
     f(); const i = setInterval(f, 1000); return () => clearInterval(i);
   }, [e]);
-  return e?.essai ? { reste } : null;
+  return e?.essai ? { reste, licenceDemo: !!e.licence_demo } : null;
 }
 
-export function CompteARebours({ reste }: { reste: number }) {
+export function CompteARebours({ reste, licenceDemo }: { reste: number; licenceDemo?: boolean }) {
   const t = useT();
   const urgent = reste < 120000;
-  return <div className={`bandeau essai${urgent ? ' urgent' : ''}`} role="status">ESSAI · {t('essai_reset')} <strong>{mmss(reste)}</strong>{urgent ? ` — ${t('essai_avert')}` : ''}</div>;
+  return <div className={`bandeau essai${urgent ? ' urgent' : ''}`} role="status">ESSAI · {t('essai_reset')} <strong>{mmss(reste)}</strong>{urgent ? ` — ${t('essai_avert')}` : ''}{licenceDemo && <> <button type="button" onClick={() => { if (confirm(t('ac_quitter_q'))) void window.gc?.licence.quitterDemo(); }}>{t('ac_quitter_demo')}</button></>}</div>;
 }
 
 /** Bandeau du haut : compte à rebours de l'essai, ou état de la licence quand il demande l'attention. */
@@ -58,7 +58,7 @@ export default function Bandeau({ onReconnecter }: { onReconnecter?: () => void 
       </>
     );
   }
-  if (essai) return <CompteARebours reste={essai.reste} />;
+  if (essai) return <CompteARebours reste={essai.reste} licenceDemo={essai.licenceDemo} />;
   if (majEtat?.role === 'principal' && majEtat.disponible) return <div className="bandeau info" role="status">⬆ {t('mj_bandeau').replace('{v}', majEtat.version ?? '')}{majEtat.planifiee ? ` · ${t('mj_planifiee')} ${majEtat.planifiee.slice(0, 16).replace('T', ' ')}` : ''}</div>;
   if (!lic || ['active', 'non_protegee'].includes(lic.etat)) return null;
   return <div className={`bandeau${lic.bloquee ? ' urgent' : ' info'}`} role="status">{lic.bloquee ? `🔒 ${t('lic_lecture_seule')} — ` : ''}{lic.message}</div>;
