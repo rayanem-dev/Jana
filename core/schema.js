@@ -461,4 +461,8 @@ export const MIGRATIONS = [
     ('reception_aveugle', '0'), ('reception_separation', '0'), ('reception_tolerance_pct', '0'),
     ('achat_ecart_prix_pct', '10'), ('antidatage_jours', '0');
   `,
+  // 10 : version logicielle de chaque poste (suivi des mises à jour)
+  `
+  ALTER TABLE postes ADD COLUMN version TEXT;
+  `,
 ];

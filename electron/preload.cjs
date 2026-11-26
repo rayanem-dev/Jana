@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('gc', {
   horsLigne: { etat: () => ipcRenderer.invoke('hors_ligne_etat'), acquitter: () => ipcRenderer.invoke('hors_ligne_acquitter') },
   essai: () => ipcRenderer.invoke('essai_etat'),
   licence: { activer: (code) => ipcRenderer.invoke('licence_activer', code), verifier: () => ipcRenderer.invoke('licence_verifier'), machine: () => ipcRenderer.invoke('licence_machine') },
+  maj: {
+    etat: () => ipcRenderer.invoke('maj_etat'), verifier: () => ipcRenderer.invoke('maj_verifier'), telecharger: () => ipcRenderer.invoke('maj_telecharger'),
+    planifier: (o) => ipcRenderer.invoke('maj_planifier', o), appliquer: () => ipcRenderer.invoke('maj_appliquer'), config: (c) => ipcRenderer.invoke('maj_config', c),
+  },
   installerMiseAJour: () => ipcRenderer.invoke('installer_mise_a_jour'),
   publierInstallateur: () => ipcRenderer.invoke('installateur_publier'),
   etatInstallateur: () => ipcRenderer.invoke('installateur_etat'),

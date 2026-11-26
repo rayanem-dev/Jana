@@ -55,3 +55,11 @@ export function etatLicence({ cle, jeton, machine, maintenant, derniereVerif = 0
   if (age > 1.5) return { ...base, etat: 'tolerance', bloquee: false, jours_restants: Math.max(0, Math.ceil(tol - age)), message: `Vérification en ligne en retard : encore ${Math.max(0, Math.ceil(tol - age))} jour(s) de tolérance.` };
   return { ...base, etat: 'active', bloquee: false, message: '' };
 }
+
+/** Signature d'une mise à jour : le service signe « jana-maj | version | sha256 » ; Jana refuse tout installateur dont la signature ne correspond pas. */
+export function signerMiseAJour({ version, sha256 }, cleSecretePem) {
+  return b64(sign(null, Buffer.from(`jana-maj|${version}|${sha256}`), createPrivateKey(cleSecretePem)));
+}
+export function verifierSignatureMiseAJour({ version, sha256, signature }, clePubliquePem) {
+  try { return verify(null, Buffer.from(`jana-maj|${version}|${sha256}`), createPublicKey(clePubliquePem), Buffer.from(String(signature || ''), 'base64url')); } catch { return false; }
+}

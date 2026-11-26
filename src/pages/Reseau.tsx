@@ -3,7 +3,7 @@ import { appel, estBureau, type Reseau } from '../api';
 import { useT } from '../i18n';
 import { Case, Champ, Erreur, Table, msg } from '../ui';
 
-type P = { id: string; nom: string; ip: string | null; statut: string; reserve: number; principal: number; derniere: string; connecte: boolean; absent_h: number };
+type P = { id: string; nom: string; ip: string | null; version?: string | null; statut: string; reserve: number; principal: number; derniere: string; connecte: boolean; absent_h: number };
 type Liste = { places: number; utilises: number; delai_h: number; auto: boolean; navigateur: boolean; postes: P[] };
 type J = { id: number; date: string; type: string; poste: string; detail: string };
 
@@ -51,7 +51,7 @@ export default function ReseauPostes() {
           <h3>{t('postes')} · {l.utilises} / {l.places} {t('rs_places')}</h3>
           <Table<P> lignes={l.postes} cols={[
             { titre: t('poste'), rendu: (x) => <>{x.nom}{x.reserve ? ' 🔒' : ''}</> },
-            { titre: 'IP', rendu: (x) => x.ip || '' },
+            { titre: 'IP', rendu: (x) => x.ip || '' }, { titre: t('mj_version'), rendu: (x) => (x.version ? `v${x.version}` : '') },
             { titre: t('rs_etat'), rendu: libelleStatut },
             { titre: '', rendu: (x) => (x.principal ? '' : (
               <span className="actions-ligne">

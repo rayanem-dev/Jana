@@ -19,7 +19,7 @@ export function creerPostes(db, api, o) {
     },
 
     /** Appelé à chaque connexion d'un poste : attribue, retrouve ou remplace une place, ou refuse avec un message clair. */
-    _poste_connexion({ id, nom, ip }) {
+    _poste_connexion({ id, nom, ip, version = null }) {
       id = String(id || '').slice(0, 64); nom = String(nom || 'Poste').slice(0, 60);
       if (!id) erreur('Poste non identifié');
       const places = api._lic.places;
@@ -28,14 +28,14 @@ export function creerPostes(db, api, o) {
         const now = Date.now();
         const ex = un('SELECT * FROM postes WHERE id = ?', id);
         if (ex?.statut === 'actif') {
-          run('UPDATE postes SET derniere = ?, ip = ?, nom = ? WHERE id = ?', iso(now), ip || null, nom, id);
+          run('UPDATE postes SET derniere = ?, ip = ?, nom = ?, version = ? WHERE id = ?', iso(now), ip || null, nom, version, id);
           return un('SELECT * FROM postes WHERE id = ?', id);
         }
         if (ex?.statut === 'attente') return { refus: 'Ce poste attend l\'approbation de l\'administrateur (Paramètres → Réseau).' };
         // Même nom d'ordinateur (réinstallation, nouveau disque) : le PC reprend sa propre place.
         const meme = un("SELECT * FROM postes WHERE nom = ? AND id <> ? AND statut = 'actif' AND principal = 0", nom, id);
         if (meme && !ex) {
-          run('UPDATE postes SET id = ?, ip = ?, derniere = ? WHERE id = ?', id, ip || null, iso(now), meme.id);
+          run('UPDATE postes SET id = ?, ip = ?, derniere = ?, version = ? WHERE id = ?', id, ip || null, iso(now), version, meme.id);
           journal('retour', nom, 'Ce PC reprend sa place (même nom d\'ordinateur)');
           return un('SELECT * FROM postes WHERE id = ?', id);
         }
@@ -49,8 +49,8 @@ export function creerPostes(db, api, o) {
           }
         }
         const statut = auto ? 'actif' : 'attente';
-        if (ex) run('UPDATE postes SET statut = ?, nom = ?, ip = ?, derniere = ?, remplace_par = NULL WHERE id = ?', statut, nom, ip || null, iso(now), id);
-        else run('INSERT INTO postes (id, nom, ip, statut, premiere, derniere) VALUES (?,?,?,?,?,?)', id, nom, ip || null, statut, iso(now), iso(now));
+        if (ex) run('UPDATE postes SET statut = ?, nom = ?, ip = ?, derniere = ?, version = ?, remplace_par = NULL WHERE id = ?', statut, nom, ip || null, iso(now), version, id);
+        else run('INSERT INTO postes (id, nom, ip, statut, premiere, derniere, version) VALUES (?,?,?,?,?,?,?)', id, nom, ip || null, statut, iso(now), iso(now), version);
         if (remplace) {
           run("UPDATE postes SET statut = 'remplace', remplace_par = ? WHERE id = ?", nom, remplace.id);
           journal('remplacement', nom, `Remplace ${remplace.nom} (absent depuis le ${remplace.derniere.slice(0, 16).replace('T', ' ')})`);

@@ -43,7 +43,7 @@ export function demarrerServeur({ api, identite = null, tls = null, version = nu
           const ipPropre = ip.replace(/^::ffff:/, '');
           const posteId = String(req.headers['x-poste-id'] || `nav-${ipPropre}`).slice(0, 64);
           const posteNom = String(req.headers['x-poste'] || args.poste || `Navigateur ${ipPropre}`).slice(0, 60);
-          api._poste_connexion({ id: posteId, nom: posteNom, ip: ipPropre });   // refus clair si plus de place
+          api._poste_connexion({ id: posteId, nom: posteNom, ip: ipPropre, version: String(req.headers['x-version'] || '').slice(0, 20) || null });   // refus clair si plus de place
           const t = randomBytes(24).toString('hex');
           sessions.set(t, { posteId, user: u, poste: String(req.headers['x-poste'] || args.poste || '').slice(0, 40), ip, debut: Date.now(), derniere: Date.now() });
           return envoyer(200, { ok: u, token: t });

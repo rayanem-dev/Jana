@@ -28,6 +28,12 @@ export type Licence = { etat: string; places: number; bloquee: boolean; message:
 export type Conflit = { uid: string; ref_locale?: string; erreur?: string; net_a_payer?: number; quand: string };
 export type EtatHorsLigne = { hors: boolean; retour: boolean; en_attente: number; conflits: Conflit[] };
 
+export type EtatMaj = {
+  version_actuelle: string; version: string | null; notes: string; disponible: boolean; prete: boolean; planifiee: string | null; verifie_le: string | null; erreur: string; taille: number;
+  config: { auto_verif: boolean; auto_telecharger: boolean; heure: string; canal: 'stable' | 'pilote' }; role?: string; simule?: boolean;
+  postes: { nom: string; version: string | null; statut: string; principal: number }[];
+};
+
 export type Poste = { id: string; login: string; nom?: string; role: string; poste: string; ip: string; debut: string; derniere: string; moi: boolean };
 
 declare global {
@@ -46,6 +52,11 @@ declare global {
       publierInstallateur: () => Promise<{ ok?: boolean | { version: string }; erreur?: string }>;
       etatInstallateur: () => Promise<{ version: string; taille: number } | null>;
       horsLigne: { etat: () => Promise<EtatHorsLigne>; acquitter: () => Promise<boolean> };
+      maj: {
+        etat: () => Promise<EtatMaj>; verifier: () => Promise<EtatMaj & { erreur?: string }>; telecharger: () => Promise<EtatMaj & { erreur?: string }>;
+        planifier: (o: { heure?: string; annuler?: boolean }) => Promise<EtatMaj & { erreur?: string }>; appliquer: () => Promise<EtatMaj & { erreur?: string }>;
+        config: (c: Partial<EtatMaj['config']>) => Promise<EtatMaj & { erreur?: string }>;
+      };
       essai: () => Promise<{ essai: boolean; fin: number; duree: number }>;
       licence: { activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
       materiel: {

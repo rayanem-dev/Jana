@@ -62,3 +62,13 @@ Le client est reconnu par son **jeton de licence** (`Authorization: Bearer <jeto
 | `DELETE /sauvegarde/supprimer?nom=…` | Supprime une copie | `{ "ok": true }` |
 
 Règles côté service : n'accepter que les noms `jana-*.jbk` ; isoler chaque client dans son dossier (identifiant tiré de la licence, jamais d'un paramètre) ; refuser au-delà de `taille_max_mo` ou du quota ; une licence révoquée ou expirée ne peut plus déposer mais peut **toujours télécharger** ses copies.
+
+## Mises à jour automatiques (`GET /maj`)
+`GET https://jana.jawladev.com/api/maj?version=0.4.0&canal=stable` (en-têtes `Authorization: Bearer <jeton>` et `X-Machine`).
+- Pas de nouvelle version : `{}`.
+- Nouvelle version : `{ "version": "0.5.0", "notes": "Texte court pour l'administrateur", "url": "https://…/Jana-Setup-0.5.0.exe", "sha256": "<empreinte hex>", "taille": 105000000, "signature": "<base64url>" }`.
+- `signature` : signature **Ed25519 de la chaîne `jana-maj|<version>|<sha256>`** avec la même clé secrète que les licences. Jana vérifie l'empreinte **et** la signature avant de proposer l'installateur aux postes : un fichier ou une version modifiés sont refusés.
+- `canal` : `stable` (par défaut) ou `pilote` (les magasins pilotes reçoivent la version d'avance).
+- Le téléchargement (`url`) accepte le même jeton. Une licence expirée peut toujours recevoir les corrections de sécurité (à décider côté service).
+
+Côté Jana : le PC principal vérifie toutes les 6 h, télécharge une fois, puis sert l'installateur aux postes du magasin (réseau local, HTTPS épinglé). Installation planifiée à l'heure choisie (00:00 par défaut) ou immédiate ; sauvegarde automatique avant ; installation silencieuse puis relance.

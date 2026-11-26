@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { appel, type EtatHorsLigne, type Licence } from './api';
+import { appel, type EtatHorsLigne, type EtatMaj, type Licence } from './api';
 import { useT } from './i18n';
 
 const mmss = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -31,8 +31,15 @@ function useHorsLigne() {
   return { e, acquitter: async () => { await window.gc?.horsLigne.acquitter(); charger(); } };
 }
 
+function useMaj() {
+  const [m, setM] = useState<EtatMaj | null>(null);
+  useEffect(() => { const f = () => { void window.gc?.maj.etat().then(setM).catch(() => undefined); }; f(); const i = setInterval(f, 300000); return () => clearInterval(i); }, []);
+  return m;
+}
+
 export default function Bandeau({ onReconnecter }: { onReconnecter?: () => void }) {
   const t = useT();
+  const majEtat = useMaj();
   const essai = useEssai();
   const hl = useHorsLigne();
   const [lic, setLic] = useState<Licence | null>(null);
@@ -52,6 +59,7 @@ export default function Bandeau({ onReconnecter }: { onReconnecter?: () => void 
     );
   }
   if (essai) return <CompteARebours reste={essai.reste} />;
+  if (majEtat?.role === 'principal' && majEtat.disponible) return <div className="bandeau info" role="status">⬆ {t('mj_bandeau').replace('{v}', majEtat.version ?? '')}{majEtat.planifiee ? ` · ${t('mj_planifiee')} ${majEtat.planifiee.slice(0, 16).replace('T', ' ')}` : ''}</div>;
   if (!lic || ['active', 'non_protegee'].includes(lic.etat)) return null;
   return <div className={`bandeau${lic.bloquee ? ' urgent' : ' info'}`} role="status">{lic.bloquee ? `🔒 ${t('lic_lecture_seule')} — ` : ''}{lic.message}</div>;
 }

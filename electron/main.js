@@ -20,6 +20,8 @@ import { empreinteMachine } from '../core/licence.js';
 import { amorcerDemo } from '../core/demo.js';
 import { creerGestionnaire } from './licence.js';
 import { creerHorsLigne } from './horsligne.js';
+import { creerMaj, heureProchaine } from './maj.js';
+import { spawn } from 'node:child_process';
 import { genererCertificat } from '../server/certificat.js';
 import { requeteEpinglee } from '../server/epingle.js';
 import { imprimerBrut, ecrirePort, lirePort, rendreHtml } from './materiel.js';
@@ -83,6 +85,7 @@ async function lancerPrincipal() {
   if (essai) return;
   gestionnaireLicence = creerGestionnaire({ dossier: app.getPath('userData'), api, cle: CLE_PUBLIQUE, machine: empreinteMachine(idMachine()), nomPc: os.hostname(), version: app.getVersion() });
   await gestionnaireLicence.tictac();
+  maj = creerMaj({ dossier: dossierMaj(), version: app.getVersion(), cle: CLE_PUBLIQUE, jeton: () => gestionnaireLicence?.jeton() || '', machine: empreinteMachine(idMachine()), canal: () => cfgMaj().canal });
   if (config.partage) { try { await demarrerReseau(config.port || 5174); } catch { /* l'onglet Réseau affiche l'état */ } }
 }
 
@@ -99,7 +102,7 @@ function installateurPublie() {
 }
 const identiteServeur = () => {
   const i = installateurPublie();
-  return { nom: api.installation_etat().magasin, version: app.getVersion(), empreinte: certificat().empreinte, installateur: i ? { version: i.version, sha256: i.sha256, taille: i.taille } : null };
+  return { nom: api.installation_etat().magasin, version: app.getVersion(), empreinte: certificat().empreinte, installateur: i ? { version: i.version, sha256: i.sha256, taille: i.taille } : null, maj_planifiee: maj?.etat().planifiee || null };
 };
 
 async function demarrerReseau(port) {
@@ -141,7 +144,7 @@ async function etatServeur() {
   try {
     const r = await requeteEpinglee({ url: `${config.serveur}/api/identite`, methode: 'GET', empreinte: config.empreinte, delai: 4000 });
     const d = JSON.parse(r.corps);
-    return { joignable: true, nom: d.nom || '', versionServeur: d.version || '', versionLocale: app.getVersion(), versionDifferente: !!d.version && d.version !== app.getVersion(), installateur: d.installateur || null };
+    return { joignable: true, nom: d.nom || '', versionServeur: d.version || '', versionLocale: app.getVersion(), versionDifferente: !!d.version && d.version !== app.getVersion(), installateur: d.installateur || null, planifiee: d.maj_planifiee || null };
   } catch (e) { return { joignable: false, versionLocale: app.getVersion(), erreur: messageReseau(e) }; }
 }
 
@@ -223,19 +226,96 @@ ipcMain.handle('tester_serveur', async (_e, url) => {
 });
 
 // Mise à jour d'un poste : téléchargement depuis le serveur (pas d'Internet nécessaire), contrôle SHA-256, lancement.
+// ----- Mises à jour : le principal télécharge une fois ; les postes récupèrent depuis le principal (réseau local) -----
+let maj = null;
+const cfgMaj = () => ({ auto_verif: true, auto_telecharger: true, heure: '00:00', canal: 'stable', ...(config?.maj || {}) });
+const dossierMajPoste = () => path.join(app.getPath('userData'), 'mises-a-jour-poste');
+const fichierMajPoste = () => path.join(dossierMajPoste(), 'maj-poste.json');
+const lireMajPoste = () => { try { return JSON.parse(fs.readFileSync(fichierMajPoste(), 'utf8')); } catch { return {}; } };
+const ecrireMajPoste = (e) => { fs.mkdirSync(dossierMajPoste(), { recursive: true }); fs.writeFileSync(fichierMajPoste(), JSON.stringify(e)); };
+
+/** Lance l'installateur en silence puis quitte (NSIS relance Jana à la fin). En développement : simulation. */
+function lancerInstallateur(fichier) {
+  if (process.env.JANA_MAJ_SIMULER || !app.isPackaged) { console.log(`[mise à jour simulée] ${fichier}`); return { simule: true }; }
+  if (process.platform === 'win32') { spawn(fichier, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref(); setTimeout(() => app.quit(), 600); } else { void shell.openPath(fichier); setTimeout(() => app.quit(), 800); }
+  return { ok: true };
+}
+/** Principal : sauvegarde de sécurité, journal, puis installation. Les postes connectés sont prévenus par la planification partagée. */
+async function appliquerMajPrincipal() {
+  const f = maj?.fichier();
+  if (!maj || !f || !maj.etat().prete) return { erreur: 'Aucune mise à jour prête : téléchargez-la d\'abord' };
+  await executerSauvegarde({ manuelle: true });
+  try { api._journal(utilisateur || { login: 'système' }, 'mise_a_jour', { detail: { de: app.getVersion(), vers: maj.etat().version } }); } catch { /* ignoré */ }
+  maj.planifier(null);
+  return lancerInstallateur(f);
+}
+const etatMaj = () => {
+  const e = maj ? maj.etat() : { version_actuelle: app.getVersion(), disponible: false, prete: false, version: null, notes: '', planifiee: null, verifie_le: null, erreur: '', taille: 0 };
+  return { ...e, config: cfgMaj(), role: config?.role, postes: estPrincipal() && api ? api.postes_liste({}, { role: 'admin' }).postes.map((p) => ({ nom: p.nom, version: p.version, statut: p.statut, principal: p.principal })) : [] };
+};
+ipcMain.handle('maj_etat', () => etatMaj());
+ipcMain.handle('maj_verifier', async () => {
+  if (!estAdmin() || !maj) return { erreur: 'Accès refusé' };
+  try { await maj.verifier(); if (maj.etat().disponible && cfgMaj().auto_telecharger && !maj.etat().prete) await maj.telecharger(); } catch (x) { return { erreur: x.message }; }
+  return etatMaj();
+});
+ipcMain.handle('maj_telecharger', async () => { if (!estAdmin() || !maj) return { erreur: 'Accès refusé' }; try { await maj.telecharger(); } catch (x) { return { erreur: x.message }; } return etatMaj(); });
+ipcMain.handle('maj_planifier', (_e, { heure, annuler } = {}) => {
+  if (!estAdmin() || !maj) return { erreur: 'Accès refusé' };
+  try { maj.planifier(annuler ? null : heureProchaine(heure || cfgMaj().heure)); } catch (x) { return { erreur: x.message }; }
+  return etatMaj();
+});
+ipcMain.handle('maj_appliquer', async () => { if (!estAdmin()) return { erreur: 'Accès refusé' }; const r = await appliquerMajPrincipal(); return r.erreur ? r : { ...etatMaj(), ...r }; });
+ipcMain.handle('maj_config', (_e, c) => {
+  if (!estAdmin()) return { erreur: 'Accès refusé' };
+  const n = { ...cfgMaj(), ...c };
+  try { heureProchaine(n.heure); } catch (x) { return { erreur: x.message }; }
+  if (!['stable', 'pilote'].includes(n.canal)) return { erreur: 'Canal inconnu' };
+  config.maj = n; ecrireConfig(); return etatMaj();
+});
+/** Tâche du principal (chaque minute) : vérification régulière (toutes les 6 h), téléchargement automatique, installation à l'heure planifiée. */
+async function tictacMaj() {
+  if (!maj || essai) return;
+  const c = cfgMaj(); const e = maj.etat();
+  if (c.auto_verif && (!e.verifie_le || Date.now() - Date.parse(e.verifie_le) > 6 * 3600e3)) {
+    try { await maj.verifier(); if (cfgMaj().auto_telecharger && maj.etat().disponible && !maj.etat().prete) await maj.telecharger(); } catch { /* hors ligne : on réessaiera */ }
+  }
+  if (maj.due()) await appliquerMajPrincipal();
+}
+
+// Poste : télécharge à l'avance la mise à jour depuis le principal, puis l'installe à l'heure planifiée (ou quand l'utilisateur le demande).
+async function telechargerMajDepuisServeur(e) {
+  const nom = `Jana-Setup-${e.installateur.version}.exe`; const f = path.join(dossierMajPoste(), nom);
+  const deja = lireMajPoste();
+  if (deja.fichier === nom && fs.existsSync(f) && deja.sha256 === e.installateur.sha256) return f;
+  fs.mkdirSync(dossierMajPoste(), { recursive: true });
+  const r = await requeteEpinglee({ url: `${config.serveur}/api/installateur`, methode: 'GET', empreinte: config.empreinte, fichier: f, delai: 15 * 60e3 });
+  if (r.statut !== 200 || r.sha256 !== e.installateur.sha256) { fs.rmSync(f, { force: true }); throw new Error('Fichier de mise à jour corrompu : réessayez.'); }
+  ecrireMajPoste({ ...lireMajPoste(), fichier: nom, sha256: r.sha256, version: e.installateur.version });
+  return f;
+}
+async function surveillerPoste() {
+  if (config?.role !== 'poste') return;
+  const m = lireMajPoste();
+  const e = await etatServeur();
+  if (e.joignable) {
+    if (e.versionDifferente && e.installateur) { try { await telechargerMajDepuisServeur(e); } catch { /* prochain essai */ } }
+    ecrireMajPoste({ ...lireMajPoste(), planifiee: e.planifiee || null });
+  }
+  const p = lireMajPoste();
+  // L'heure planifiée est passée (le serveur a pu s'arrêter pour se mettre à jour) : on installe ce qu'on a déjà téléchargé, si aucune vente n'est en attente d'envoi.
+  if (p.planifiee && Date.now() >= Date.parse(p.planifiee) && p.fichier && fs.existsSync(path.join(dossierMajPoste(), p.fichier)) && (!horsLigne || horsLigne.etat().en_attente === 0)) {
+    ecrireMajPoste({ ...p, planifiee: null });
+    lancerInstallateur(path.join(dossierMajPoste(), p.fichier));
+  }
+  void m;
+}
 ipcMain.handle('installer_mise_a_jour', async () => {
   if (config?.role !== 'poste') return { erreur: 'Réservé aux postes' };
   const e = await etatServeur();
   if (!e.joignable) return { erreur: e.erreur };
-  if (!e.installateur) return { erreur: 'Le serveur n\'a pas encore reçu la nouvelle version : demandez à l\'administrateur de la mettre à disposition (Paramètres → Réseau).' };
-  const f = path.join(os.tmpdir(), `Jana-Setup-${e.installateur.version}.exe`);
-  try {
-    const r = await requeteEpinglee({ url: `${config.serveur}/api/installateur`, methode: 'GET', empreinte: config.empreinte, fichier: f, delai: 15 * 60e3 });
-    if (r.statut !== 200 || r.sha256 !== e.installateur.sha256) { fs.rmSync(f, { force: true }); return { erreur: 'Fichier de mise à jour corrompu : réessayez.' }; }
-  } catch (x) { return { erreur: messageReseau(x) }; }
-  await shell.openPath(f);
-  setTimeout(() => app.quit(), 800);
-  return { ok: true };
+  if (!e.installateur) return { erreur: 'Le serveur n\'a pas encore reçu la nouvelle version : demandez à l\'administrateur de la télécharger (Paramètres → Mises à jour).' };
+  try { const f = await telechargerMajDepuisServeur(e); const r = lancerInstallateur(f); return { ok: true, ...r }; } catch (x) { return { erreur: x.message.includes('corrompu') ? x.message : messageReseau(x) }; }
 });
 // Principal : met l'installateur de la nouvelle version à disposition des postes.
 ipcMain.handle('installateur_publier', async () => {
@@ -244,7 +324,8 @@ ipcMain.handle('installateur_publier', async () => {
   if (r.canceled || !r.filePaths[0]) return { ok: false };
   const m = /(\d+\.\d+\.\d+)/.exec(path.basename(r.filePaths[0]));
   if (!m) return { erreur: 'Le nom du fichier doit contenir la version (ex. Jana-Setup-0.4.0.exe)' };
-  fs.rmSync(dossierMaj(), { recursive: true, force: true }); fs.mkdirSync(dossierMaj(), { recursive: true });
+  fs.mkdirSync(dossierMaj(), { recursive: true });
+  for (const x of fs.readdirSync(dossierMaj())) if (/^Jana-Setup-.*\.exe$/.test(x)) fs.rmSync(path.join(dossierMaj(), x), { force: true });
   const fichier = `Jana-Setup-${m[1]}.exe`;
   fs.copyFileSync(r.filePaths[0], path.join(dossierMaj(), fichier));
   const buf = fs.readFileSync(path.join(dossierMaj(), fichier));
@@ -309,6 +390,8 @@ function demarrerTaches() {
   verifierSauvegarde();
   setInterval(verifierSauvegarde, 30e3).unref();
   setInterval(() => { void gestionnaireLicence?.tictac(); }, 3600e3).unref();
+  setTimeout(() => void tictacMaj(), 20e3).unref();
+  setInterval(() => void tictacMaj(), 60e3).unref();
 }
 const etatSauvegarde = () => {
   const p = paramSauv(); const e = lireEtatSauv();
@@ -531,6 +614,7 @@ app.whenReady().then(async () => {
   // Installation d'une ancienne version : la base existe déjà, ce PC est le principal.
   if (!config && fs.existsSync(fichierBase())) { config = { role: 'principal', port: 5174, partage: false }; ecrireConfig(); }
   if (config?.role === 'principal') { await lancerPrincipal(); demarrerTaches(); }
+  if (config?.role === 'poste') { setInterval(() => void surveillerPoste(), 60e3).unref(); setTimeout(() => void surveillerPoste(), 15e3).unref(); }
   creerFenetre();
 });
 app.on('window-all-closed', () => { arreterReseau(); app.quit(); });
