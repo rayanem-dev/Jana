@@ -24,14 +24,35 @@ export const CHAMPS_IMPORT = {
   seuil_alerte: ['seuil', 'seuilalerte', 'stockmin', 'stockminimum', 'stockminimal'],
 };
 
+/** Champs importables pour les tiers (clients / fournisseurs). */
+export const CHAMPS_TIERS = {
+  code: ['code', 'codeclient', 'codefournisseur', 'codefrs', 'codetiers', 'numero', 'num'],
+  nom_fr: ['nom', 'nomfr', 'client', 'fournisseur', 'raisonsociale', 'designation', 'libelle', 'tiers', 'nomprenom', 'nomclient'],
+  nom_ar: ['nomar', 'arabe', 'nomarabe', 'raisonsocialear', 'الاسم'],
+  adresse: ['adresse', 'adr', 'address', 'العنوان'],
+  ville: ['ville', 'wilaya', 'commune', 'city'],
+  tel: ['tel', 'telephone', 'tele', 'mobile', 'gsm', 'phone', 'numtel', 'الهاتف'],
+  email: ['email', 'mail', 'courriel', 'emailadresse'],
+  responsable: ['responsable', 'contact', 'gerant', 'interlocuteur'],
+  mf: ['mf', 'nif', 'matriculefiscal', 'identifiantfiscal', 'numif', 'nif'],
+  rc: ['rc', 'registrecommerce', 'numrc', 'nrc'],
+  ai: ['ai', 'articleimposition', 'numai', 'art', 'numart'],
+  nis: ['nis', 'numis', 'identificationstatistique'],
+  solde_initial: ['solde', 'soldeinitial', 'soldedepart', 'soldeouverture', 'creance', 'dette', 'ancienssolde'],
+  solde_max: ['plafond', 'plafondcredit', 'soldemax', 'creditmax', 'limitecredit', 'creditlimit'],
+  remise: ['remise', 'remisepct', 'tauxremise'],
+  categorie_prix: ['categorieprix', 'tarif', 'niveauprix', 'modetarif'],
+  observation: ['observation', 'notes', 'note', 'remarque', 'commentaire'],
+};
+
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '');
 const nombre = (v) => { const s = String(v ?? '').replace(/\s/g, '').replace(/ /g, '').replace(',', '.'); const n = Number(s); return s === '' || Number.isNaN(n) ? null : n; };
 
 /** Devine la correspondance { champ: indexDeColonne } d'après les en-têtes. */
-export function devinerMapping(colonnes) {
+export function devinerMapping(colonnes, table = CHAMPS_IMPORT) {
   const mapping = {}; const pris = new Set();
   const n = colonnes.map(norm);
-  for (const [champ, synonymes] of Object.entries(CHAMPS_IMPORT)) {
+  for (const [champ, synonymes] of Object.entries(table)) {
     // « désignation arabe », « nom en arabe », « libellé AR »… : tout en-tête qui parle d'arabe va au champ arabe.
     const i = n.findIndex((c, k) => !pris.has(k) && (synonymes.includes(c) || (champ === 'designation_ar' && /arab|^(designation|nom|libelle)ar$/.test(c))));
     if (i >= 0) { mapping[champ] = i; pris.add(i); }
@@ -69,6 +90,7 @@ export function creerImport(db, api, o) {
       familles.set(k, f ? f.id : null);
       return f ? f.id : null;
     };
+    const vus = new Set();
     const faire = () => rows.forEach((r, idx) => {
       const ligne = idx + 2;                                      // numéro de ligne dans le fichier (en-tête = 1)
       try {
@@ -93,6 +115,8 @@ export function creerImport(db, api, o) {
         };
         if (String(r.famille ?? '').trim()) { const f = idFamille(String(r.famille).trim()); if (f) donnees.famille_id = f; }
         const ex = un("SELECT id FROM articles WHERE code = ? OR (? <> '' AND code_barre = ?)", code, cb, cb);
+        if (!ex && (vus.has(code) || (cb && vus.has(cb)))) { rapport.ignores++; return; }      // même article deux fois dans le fichier
+        vus.add(code); if (cb) vus.add(cb);
         if (rapport.exemples.length < 8) rapport.exemples.push({ ligne, ...donnees, existant: !!ex });
         if (ex) {
           if (o2.maj !== 'mettre_a_jour') { rapport.ignores++; return; }
@@ -108,7 +132,66 @@ export function creerImport(db, api, o) {
     return rapport;
   }
 
+  /** Import de clients / fournisseurs (même principe : aperçu, correspondance des colonnes, rapport). */
+  function importerTiers(rows, opts, user, simulation) {
+    const type = opts.type === 'F' ? 'F' : 'C';
+    const o2 = { maj: 'ignorer', ...opts };
+    const rapport = { total: rows.length, crees: 0, mis_a_jour: 0, ignores: 0, erreurs: [], exemples: [] };
+    const err = (ligne, message) => { if (rapport.erreurs.length < 200) rapport.erreurs.push({ ligne, message }); };
+    // Code automatique : un cran au-dessus du plus grand code numérique existant (relu à chaque fois : le fichier peut contenir ses propres codes).
+    let dernier = 0;
+    const prochain = () => {
+      const m = Number(un("SELECT COALESCE(MAX(CAST(SUBSTR(code, 2) AS INTEGER)),0) AS m FROM tiers WHERE SUBSTR(code, 1, 1) = ? AND SUBSTR(code, 2) GLOB '[0-9]*'", type).m) || 0;
+      dernier = Math.max(dernier, m) + 1;
+      return `${type}${String(dernier).padStart(4, '0')}`;
+    };
+    const vus = new Set();        // doublons à l'intérieur du fichier lui-même
+    const faire = () => rows.forEach((r, idx) => {
+      const ligne = idx + 2;
+      try {
+        const nom = String(r.nom_fr ?? '').trim() || String(r.nom_ar ?? '').trim();
+        if (!nom) throw new Error('nom manquant');
+        let code = String(r.code ?? '').trim();
+        const ex = (code && un('SELECT id FROM tiers WHERE code = ?', code)) || un('SELECT id FROM tiers WHERE lower(nom_fr) = lower(?)', nom);
+        const cle = (code || nom).toLowerCase();
+        if (!ex && vus.has(cle)) { rapport.ignores++; return; }
+        vus.add(cle);
+        const num = (v) => { const n = nombre(v); return n; };
+        const d = { nom_fr: nom, type };
+        for (const k of ['nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'observation']) if (String(r[k] ?? '').trim()) d[k] = String(r[k]).trim();
+        for (const k of ['solde_initial', 'solde_max', 'remise']) if (num(r[k]) !== null) d[k] = num(r[k]);
+        if (String(r.categorie_prix ?? '').trim()) d.categorie_prix = /^g/i.test(String(r.categorie_prix).trim()) ? 'G' : 'D';
+        if (d.remise !== undefined && (d.remise < 0 || d.remise > 100)) throw new Error('remise invalide');
+        if (rapport.exemples.length < 8) rapport.exemples.push({ ligne, code: code || '(auto)', ...d, existant: !!ex });
+        if (ex) {
+          if (o2.maj !== 'mettre_a_jour') { rapport.ignores++; return; }
+          if (!simulation) transaction(db, () => api.tiers_enregistrer({ ...d, id: ex.id }, user));
+          rapport.mis_a_jour++;
+        } else {
+          if (!code) code = prochain();
+          if (!simulation) transaction(db, () => api.tiers_enregistrer({ ...d, code }, user));
+          rapport.crees++;
+        }
+      } catch (e) { err(ligne, e.message); }
+    });
+    if (simulation) faire(); else transaction(db, faire);
+    return rapport;
+  }
+
   return {
+    /** Importe des clients ou des fournisseurs (`options.type` : 'C' ou 'F') depuis un CSV / tableau collé depuis Excel. */
+    tiers_importer({ texte, mapping = null, options = {}, simulation = false }, user) {
+      autoriser(user, 'tiers', true);
+      if (!['admin', 'ventes', 'achats'].includes(user.role)) erreur('Accès refusé : import réservé au back-office');      // un import en masse n'est pas un acte de caisse
+      const { colonnes, lignes, separateur } = lireCsv(texte);
+      if (!colonnes.length || !lignes.length) erreur('Le fichier est vide');
+      if (lignes.length > MAX_LIGNES) erreur(`Trop de lignes (${lignes.length}) : ${MAX_LIGNES} au maximum par import`);
+      const m = mapping && Object.keys(mapping).length ? mapping : devinerMapping(colonnes, CHAMPS_TIERS);
+      if (m.nom_fr === undefined && m.nom_ar === undefined) erreur('Aucune colonne « nom » reconnue : choisissez-la dans la correspondance');
+      const rows = lignes.map((l) => Object.fromEntries(Object.entries(m).filter(([, i]) => i !== null && i !== '' && i !== undefined).map(([champ, i]) => [champ, l[Number(i)] ?? ''])));
+      return { colonnes, separateur, mapping: m, ...importerTiers(rows, options, user, simulation) };
+    },
+
     /**
      * Importe des articles depuis un texte CSV / TSV (ou collé d'Excel). `simulation: true` : aperçu sans rien écrire.
      * `mapping` : { champ: indexDeColonne } (deviné d'après les en-têtes si absent). Options : maj ('ignorer' | 'mettre_a_jour'),

@@ -1,3 +1,4 @@
+import ImportArticles from './ImportArticles';
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
@@ -15,6 +16,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
   const [groupes, rechG] = useCharge<{ id: number; nom: string }[]>(() => appel('groupes_liste'), [], []);
   const [specs, rechS] = useCharge<{ id: number; nom: string }[]>(() => appel('specialites_liste'), [], []);
   const [edit, setEdit] = useState<Tiers | null>(null);
+  const [importer, setImporter] = useState(false);
   const [onglet, setOnglet] = useState('identite');
   const [releve, setReleve] = useState<Ligne[] | null>(null);
   const [e, setE] = useState('');
@@ -48,7 +50,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
       <div className="entete">
         <h1>{titres[genre]}</h1>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin"><button className="primaire" onClick={() => { setE(''); setOnglet('identite'); setEdit(vide()); }}>+ {t('nouveau')}</button></div>
+        <div className="fin">{genre !== 'X' && <button onClick={() => setImporter(true)}>{t('imp_titre_tiers')}</button>}<button className="primaire" onClick={() => { setE(''); setOnglet('identite'); setEdit(vide()); }}>+ {t('nouveau')}</button></div>
       </div>
       <Erreur texte={err} />
       <Table<Tiers> lignes={liste} onClick={(x) => { setE(''); setOnglet('identite'); setEdit(x); }} cols={[
@@ -57,6 +59,7 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
         ...(genre === 'X' ? [{ titre: t('points_tiers'), num: true, rendu: (x: Tiers) => (x.type === 'K' ? x.points : '') }] : [{ titre: t('solde'), num: true, rendu: (x: Tiers) => <span className={(x.solde ?? 0) > 0 ? 'neg' : ''}>{fmt(x.solde)}</span> }]),
         { titre: t('statut'), rendu: (x) => (x.bloque ? <span className="etiquette alerte">{t('bloque')}</span> : '') },
       ]} />
+      {importer && genre !== 'X' && <ImportArticles mode="tiers" type={genre} onClose={() => setImporter(false)} onFait={() => recharger()} />}
       {edit && (
         <Modal large titre={edit.id ? edit.nom_fr : t('nouveau')} onClose={() => setEdit(null)}>
           <Erreur texte={e} />

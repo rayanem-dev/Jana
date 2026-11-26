@@ -73,18 +73,16 @@ Statut : **phases A à F codées et testées sous Linux** (reste : validation su
 ## Demandes de novembre 2026 (propriétaire) : état
 | Demande | État |
 |---|---|
-| Alertes de stock persistantes, commande fournisseur pré-remplie (fournisseur habituel détecté par l'historique, quantités de la dernière commande), report / désactivation, rattachement à un nouveau fournisseur | **Fait** (`core/reappro.js`, Achats + Stock → Alertes) |
-| Produit inconnu saisi en caisse, récupéré par l'acheteur (produits provisoires à compléter) | **Fait** |
-| Licence récupérée sur `jana.jawladev.com`, nombre de postes dans la licence | Contrat mis à jour ; **service à écrire par le propriétaire** |
-| Réception liée à la commande (commandé / reçu / écart, lignes refusées), facture, règles anti-fraude après validation | **À faire** : règles proposées ci-dessous, à confirmer |
-| Sauvegarde planifiée (heure réglable, ex. 00:01), copie distante FTP / FTPS, sauvegarde Internet (espace client sur le serveur Jana), restauration | **À faire** : en attente des accès FTP et du principe de l'espace client |
-| Migration depuis TechPOS, Logicom, Intellix, Cirta, ou Excel | **À faire** : import Excel/CSV déjà là pour les articles ; lecture directe des bases : en attente d'échantillons (voir ci-dessous) |
+| Alertes de stock persistantes, commande pré-remplie (fournisseur habituel, dernière quantité), report / désactivation | **Fait** (`core/reappro.js`) |
+| Produit inconnu saisi en caisse, récupéré par l'acheteur ; anti-doublon (suggestions, fusion qui corrige le stock) | **Fait** |
+| Réception liée à la commande (attendu / reçu / écart, motifs, reliquat, solde), facture, règles anti-fraude | **Fait** (`core/reception.js`) |
+| Journal d'audit (qui a fait quoi), dérogations tracées avec le nom du responsable | **Fait** (`core/audit.js`, Paramètres → Journal d'audit) |
+| Sauvegarde planifiée (heure réglable, rattrapage), FTP / FTPS, Internet (espace client), copies chiffrées, restauration depuis le serveur | **Fait** ; à valider sur Windows (DPAPI) et contre le vrai serveur Jana |
+| Import Excel / CSV : articles, clients, fournisseurs (aperçu, correspondance de colonnes, soldes de reprise) ; catalogue de démarrage | **Fait** |
+| Licence récupérée sur `jana.jawladev.com`, nombre de postes dans la licence | Contrat à jour ; **service à écrire côté serveur** |
+| Migration directe depuis TechPOS, Logicom, Intellix, Cirta | **En attente d'échantillons** (base TechPOS remplie, bases Intellix et Cirta) ; en attendant : export Excel/CSV puis import |
 
-### Règles proposées pour les réceptions et les achats (à confirmer)
-1. Cycle : commande → réception (contrôle) → facture fournisseur, avec rapprochement commandé / reçu / facturé.
-2. Sur chaque ligne de réception : commandé, déjà reçu, reçu maintenant, écart ; motif si refusé (erroné, abîmé, non livré) ; reliquat laissé ouvert ou soldé.
-3. Quantité reçue supérieure à la commande, produit non commandé, prix différent de plus de X % : validation d'un responsable.
-4. Réception « à l'aveugle » (option) : le réceptionniste saisit ce qu'il compte sans voir la quantité commandée.
-5. Séparation des tâches (option) : celui qui a créé la commande ne valide pas sa réception.
-6. Après validation : aucune suppression ; correction par l'administrateur seulement, avec motif obligatoire, ou par avoir / bon de retour fournisseur ; chaque modification écrite au journal d'audit.
-7. Pas d'antidatage au-delà de N jours ; périodes clôturées déjà verrouillées.
+### Règles d'achat appliquées par défaut (réglables dans les paramètres)
+- Réception supérieure à la commande, produit non commandé, prix d'achat différent de plus de 10 %, facture différente de la réception : **validation d'un responsable** (identifiant + mot de passe), dérogation écrite au journal avec son nom. Un droit peut être accordé à un utilisateur précis (Paramètres → Utilisateurs).
+- Après validation : aucune suppression ; la correction d'un document validé est réservée à l'administrateur, **avec motif obligatoire**, et tracée.
+- Options : réception « à l'aveugle » (`reception_aveugle`), séparation des tâches (`reception_separation`), tolérance en % (`reception_tolerance_pct`), antidatage limité à N jours (`antidatage_jours`).

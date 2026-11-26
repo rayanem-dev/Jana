@@ -69,3 +69,30 @@ test('catalogue de démarrage : 875 produits, codes internes préfixés, prix TT
   const sans = (() => { const d2 = ouvrirBase(':memory:'); const a2 = creerApi(d2); a2.catalogue_demarrage_importer({ appliquer_prix: false }, a2.login({ login: 'admin', mdp: 'admin' })); return d2.prepare("SELECT MAX(prix_vente) m FROM articles").get().m; })();
   assert.equal(sans, 0, 'sans prix indicatifs : tous les prix à zéro');
 });
+
+test('import de clients et fournisseurs : colonnes reconnues, codes automatiques, soldes de reprise, doublons ignorés', () => {
+  const { db, api, admin } = prepare();
+  const txt = 'Nom;Téléphone;Adresse;Ville;NIF;Solde;Plafond\nSupérette Nour;0550 11 22 33;12 rue Didouche;Alger;001234567890123;15 000,50;100000\nKarim Benali;0661 00 00 01;;Oran;;-2500;\n;sans nom;;;;;\nSupérette Nour;0550 11 22 33;;;;;';
+  const ap = api.tiers_importer({ texte: txt, simulation: true, options: { type: 'C' } }, admin);
+  assert.equal(ap.mapping.nom_fr, 0); assert.equal(ap.mapping.tel, 1); assert.equal(ap.mapping.mf, 4); assert.equal(ap.mapping.solde_initial, 5);
+  assert.deepEqual([ap.crees, ap.ignores, ap.erreurs.length], [2, 1, 1]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM tiers WHERE code <> 'COMPTOIR'").get().n, 0, 'l\'aperçu n\'écrit rien');
+  const r = api.tiers_importer({ texte: txt, options: { type: 'C' } }, admin);
+  assert.equal(r.crees, 2);
+  const nour = db.prepare("SELECT * FROM tiers WHERE nom_fr = 'Supérette Nour'").get();
+  assert.deepEqual([nour.code, nour.type, nour.solde_initial, nour.solde_max, nour.mf, nour.ville], ['C0001', 'C', 15000.5, 100000, '001234567890123', 'Alger']);
+  assert.equal(api.tiers_solde({ id: nour.id }, admin).solde, 15000.5, 'le solde de reprise est pris en compte');
+  assert.equal(db.prepare("SELECT code FROM tiers WHERE nom_fr = 'Karim Benali'").get().code, 'C0002');
+  assert.equal(db.prepare("SELECT solde_initial FROM tiers WHERE nom_fr = 'Karim Benali'").get().solde_initial, -2500, 'avance du client (solde négatif)');
+  // fournisseurs : numérotation propre
+  const f = api.tiers_importer({ texte: 'Raison sociale;Code\nGrossiste Sud;F77\nLaiterie du Centre;', options: { type: 'F' } }, admin);
+  assert.equal(f.crees, 2);
+  assert.deepEqual(db.prepare("SELECT code, type FROM tiers WHERE nom_fr IN ('Grossiste Sud','Laiterie du Centre') ORDER BY id").all().map((x) => [x.code, x.type]), [['F77', 'F'], ['F0078', 'F']]);
+  // mise à jour sur demande
+  const m = api.tiers_importer({ texte: 'nom;tel\nSupérette Nour;0770 99 99 99', options: { type: 'C', maj: 'mettre_a_jour' } }, admin);
+  assert.equal(m.mis_a_jour, 1); assert.equal(db.prepare('SELECT tel FROM tiers WHERE id = ?').get(nour.id).tel, '0770 99 99 99');
+  assert.throws(() => api.tiers_importer({ texte: 'a;b\n1;2' }, admin), /nom/);
+  api.users_enregistrer({ login: 'cai', mdp: 'abcd12', nom: 'C', role: 'caissier' }, admin);
+  assert.throws(() => api.tiers_importer({ texte: 'nom\nX', options: { type: 'C' } }, api.login({ login: 'cai', mdp: 'abcd12' })), /refusé/);
+  assert.ok(api.journal_liste({ action: 'import_tiers' }, admin).length >= 1);
+});
