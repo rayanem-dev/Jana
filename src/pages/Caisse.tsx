@@ -1,3 +1,4 @@
+import { FormCharge, FormCoffre } from './JourneeCaisse';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel, type Materiel } from '../api';
@@ -11,7 +12,7 @@ type LCalc = { article_id: number; article_code: string; designation: string; de
 type Bon = { id: number; montant: number; points: number; date_fin: string | null };
 type Calc = { lignes: LCalc[]; total_ht: number; total_remise: number; total_tva: number; net_a_payer: number; exonere: boolean; points_gagnes: number; points_solde: number; client: string; bons: Bon[] };
 type Tiers = { id: number; code: string; nom_fr: string; points?: number };
-type Bilan = { id: number; caissier: string; compte: string; ouvert_le: string; clos_le?: string; fond: number; tickets: number; annulations: number; ca_ttc: number; par_mode: Record<string, number>; especes_attendues: number; especes_comptees?: number; ecart?: number; ouverte: boolean };
+type Bilan = { charges?: number; coffre_vers?: number; coffre_depuis?: number; id: number; caissier: string; compte: string; ouvert_le: string; clos_le?: string; fond: number; tickets: number; annulations: number; ca_ttc: number; par_mode: Record<string, number>; especes_attendues: number; especes_comptees?: number; ecart?: number; ouverte: boolean };
 type Paiement = { mode: 'E' | 'C' | 'V' | 'B'; montant: number };
 type Recu = { document: any; rendu: number; credit: number; points_gagnes: number; points_solde: number; bons_crees: { montant: number }[]; remboursement?: number };
 type Echange = { ticket: any; retours: { article_id: number; qte: number }[]; credit: number };
@@ -74,7 +75,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   const [terme, setTerme] = useState('');
   const [famille, setFamille] = useState<number | ''>('');
   const [editRacc, setEditRacc] = useState(false);
-  const [dlg, setDlg] = useState<'paiement' | 'clients' | 'attente' | 'tickets' | 'cloture' | 'remise' | 'prix' | 'bilan' | 'manuel' | 'echange' | 'inconnu' | null>(null);
+  const [dlg, setDlg] = useState<'paiement' | 'clients' | 'attente' | 'tickets' | 'cloture' | 'remise' | 'prix' | 'bilan' | 'manuel' | 'echange' | 'inconnu' | 'charge' | 'coffre' | null>(null);
   const [inconnu, setInconnu] = useState('');
   const [prixLigne, setPrixLigne] = useState<number | null>(null);
   const [recu, setRecu] = useState<Recu | null>(null);
@@ -217,6 +218,8 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
           <div className="fin">
             <button onClick={() => setDlg('echange')}>{t('echange')}</button>
             <button onClick={() => setDlg('tickets')}>{t('tickets_recents')}</button>
+            <button onClick={() => setDlg('charge')}>{t('jc_charge_court')}</button>
+            <button onClick={() => setDlg('coffre')}>{t('jc_coffre_court')}</button>
             <button onClick={() => setDlg('bilan')}>{t('bilan')}</button>
             <button className="danger" onClick={() => setDlg('cloture')}>{t('cloturer')}</button>
           </div>
@@ -340,6 +343,8 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
             <div className="pied"><button className="gros" onClick={() => imprimer({ ...recu.document, rendu: recu.rendu })}>{t('imprimer')}</button><button className="primaire gros" onClick={nouvelleVente} autoFocus>{t('nouvelle_vente')}</button></div>
           </Modal>
         )}
+        {dlg === 'charge' && <FormCharge onClose={() => setDlg(null)} onFait={onChange} />}
+        {dlg === 'coffre' && <FormCoffre onClose={() => setDlg(null)} onFait={onChange} />}
         {dlg === 'inconnu' && <ProduitInconnu code={inconnu} onClose={() => { setDlg(null); refocus(); }} onCree={(a) => { ajouter(a as unknown as Art); setTerme(''); setDlg(null); }} />}
         {dlg === 'tickets' && <Tickets peutAnnuler={peutAnnuler} onClose={() => { setDlg(null); onChange(); }} onImprimer={imprimer} />}
         {dlg === 'bilan' && <RapportCaisse bilan={session} onClose={() => setDlg(null)} onImprimer={(b) => imprimer({ rapport: b })} />}
@@ -531,6 +536,9 @@ function LignesBilan({ b }: { b: Bilan }) {
       <div className="recap"><span>{t('tickets')}</span><span>{b.tickets}{b.annulations ? ` (−${b.annulations})` : ''}</span></div>
       <div className="recap"><span>{t('ca')} {t('total_ttc').replace('TOTAL ', '')}</span><span>{fmt(b.ca_ttc)}</span></div>
       {Object.entries(b.par_mode).map(([m, v]) => <div className="recap" key={m}><span>{modes[m] ?? m}</span><span>{fmt(v)}</span></div>)}
+      {!!b.charges && <div className="recap"><span>{t('jc_charges')}</span><span>−{fmt(b.charges)}</span></div>}
+      {!!b.coffre_vers && <div className="recap"><span>{t('jc_vers_coffre')}</span><span>−{fmt(b.coffre_vers)}</span></div>}
+      {!!b.coffre_depuis && <div className="recap"><span>{t('jc_depuis_coffre')}</span><span>+{fmt(b.coffre_depuis)}</span></div>}
       <div className="recap fort"><span>{t('especes_attendues')}</span><strong>{fmt(b.especes_attendues)}</strong></div>
       {b.especes_comptees != null && <><div className="recap"><span>{t('especes_comptees')}</span><span>{fmt(b.especes_comptees)}</span></div>
         <div className={`recap fort${(b.ecart ?? 0) !== 0 ? ' neg' : ''}`}><span>{t('ecart')}</span><strong>{fmt(b.ecart)}</strong></div></>}

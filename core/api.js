@@ -11,6 +11,7 @@ import { creerImport } from './import.js';
 import { creerReappro } from './reappro.js';
 import { creerAudit, auditerMethodes } from './audit.js';
 import { creerReception } from './reception.js';
+import { creerJournee } from './journee.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -293,7 +294,8 @@ export function creerApi(db) {
       const c = un('SELECT solde_initial FROM comptes WHERE id = ?', id);
       const e = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'E' AND mode NOT IN ('P','F','A')", id).s;
       const s = un("SELECT COALESCE(SUM(montant),0) AS s FROM reglements WHERE compte_id = ? AND sens = 'S' AND mode NOT IN ('P','F','A')", id).s;
-      return arrondi(c.solde_initial + e - s);
+      const ch = un('SELECT COALESCE(SUM(montant),0) AS s FROM charges WHERE compte_id = ?', id).s;
+      return arrondi(c.solde_initial + e - s - ch);
     },
 
     // ---------- Documents ----------
@@ -569,11 +571,12 @@ export function creerApi(db) {
   Object.assign(api, creerReappro(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui }));
   Object.assign(api, creerAudit(db, api, { autoriser, q, run, erreur }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
+  Object.assign(api, creerJournee(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
   Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
-  const AFFAIRES = /^(documents|reglements|commande|reception|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const AFFAIRES = /^(documents|reglements|commande|reception|charge|perte|coffre|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
+  const ECRITURES = /(enregistrer|ajouter|declarer|mouvement|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {

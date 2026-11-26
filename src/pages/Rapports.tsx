@@ -1,3 +1,4 @@
+import { ChargesPertesCoffre, EtatZ } from './JourneeCaisse';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel } from '../api';
@@ -12,7 +13,7 @@ type Etiq = { id: number; code: string; code_barre: string; designation_fr: stri
 export default function Rapports() {
   const t = useT();
   const droitMarges = useDroit('marges'); const modMarges = useModule('marges'); const compta = useModule('compta'); const etiq = useModule('etiquettes');
-  const onglets = [...(droitMarges && modMarges ? [{ cle: 'marges', titre: t('marges') }] : []), ...(compta ? [{ cle: 'compta', titre: t('export_compta') }] : []), ...(etiq ? [{ cle: 'etiq', titre: t('etiquettes') }] : [])];
+  const onglets = [...(droitMarges && modMarges ? [{ cle: 'marges', titre: t('marges') }] : []), ...(compta ? [{ cle: 'compta', titre: t('export_compta') }] : []), ...(etiq ? [{ cle: 'etiq', titre: t('etiquettes') }] : []), { cle: 'z', titre: t('jc_z_titre') }, { cle: 'jc', titre: t('jc_onglet') }];
   const [onglet, setOnglet] = useState(onglets[0]?.cle ?? 'marges');
   return (
     <>
@@ -21,6 +22,8 @@ export default function Rapports() {
       {onglet === 'marges' && <Marges />}
       {onglet === 'compta' && <ExportCompta />}
       {onglet === 'etiq' && <Etiquettes />}
+      {onglet === 'z' && <EtatZ />}
+      {onglet === 'jc' && <ChargesPertesCoffre />}
     </>
   );
 }

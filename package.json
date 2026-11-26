@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test test/core.test.js test/caisse.test.js test/gestion.test.js test/controle.test.js test/avance.test.js test/serveur.test.js test/installation.test.js test/postes.test.js test/sauvegarde.test.js test/materiel.test.js test/licence.test.js test/demo.test.js test/horsligne.test.js test/import.test.js test/reappro.test.js test/reception.test.js test/sauvegarde-distante.test.js test/maj.test.js",
+    "test": "node --test test/core.test.js test/caisse.test.js test/gestion.test.js test/controle.test.js test/avance.test.js test/serveur.test.js test/installation.test.js test/postes.test.js test/sauvegarde.test.js test/materiel.test.js test/licence.test.js test/demo.test.js test/horsligne.test.js test/import.test.js test/reappro.test.js test/reception.test.js test/sauvegarde-distante.test.js test/maj.test.js test/journee.test.js",
     "serveur": "node server/http.js",
     "electron": "npm run build && electron .",
     "dist": "npm run build && node scripts/integrite.mjs && electron-builder --win --x64 --publish never",

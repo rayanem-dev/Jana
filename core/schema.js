@@ -465,4 +465,44 @@ export const MIGRATIONS = [
   `
   ALTER TABLE postes ADD COLUMN version TEXT;
   `,
+  // 11 : charges (dépenses), pertes (casse, péremption, vol), coffre
+  `
+  CREATE TABLE charges (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    heure TEXT NOT NULL DEFAULT (time('now','localtime')),
+    designation TEXT NOT NULL,
+    montant REAL NOT NULL,
+    type TEXT NOT NULL DEFAULT 'autre',        -- loyer | electricite | salaire | transport | achat_divers | autre
+    compte_id INTEGER REFERENCES comptes(id),  -- compte qui paie (caisse, banque)
+    session_id INTEGER REFERENCES sessions_caisse(id),
+    user_id INTEGER REFERENCES users(id),
+    note TEXT
+  );
+  CREATE INDEX idx_charges_date ON charges(date);
+  CREATE TABLE pertes (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    article_id INTEGER NOT NULL REFERENCES articles(id),
+    qte REAL NOT NULL,
+    cout REAL NOT NULL DEFAULT 0,              -- coût unitaire au moment de la perte
+    type TEXT NOT NULL DEFAULT 'casse',        -- casse | perime | vol | autre
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    session_id INTEGER REFERENCES sessions_caisse(id)
+  );
+  CREATE INDEX idx_pertes_date ON pertes(date);
+  CREATE TABLE coffre (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    heure TEXT NOT NULL DEFAULT (time('now','localtime')),
+    sens TEXT NOT NULL,                        -- E : entre au coffre, S : sort du coffre
+    montant REAL NOT NULL,
+    contrepartie TEXT NOT NULL DEFAULT 'autre',-- caisse : l'argent vient de / va vers le tiroir de la session ; autre : propriétaire, banque…
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    session_id INTEGER REFERENCES sessions_caisse(id)
+  );
+  CREATE INDEX idx_coffre_date ON coffre(date);
+  `,
 ];
