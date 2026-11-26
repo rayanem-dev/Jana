@@ -52,17 +52,23 @@ Installateur séparé (`npm run dist:essai`, ou workflow « Installateur d'essai
 Le client récupère sa licence **depuis Internet** : il saisit le code d'activation remis à l'achat (ou se connecte à son espace sur `jana.jawladev.com`) ; le service renvoie le jeton signé, qui porte **le nombre de postes** de son réseau (`places`). Jana affiche ce nombre dans Paramètres → Licence. Le service tient, pour chaque client : licence, nombre de postes, date d'expiration, PC principal activé, historique des vérifications.
 
 ## Sauvegarde Internet (espace client sur `jana.jawladev.com`)
-Le client est reconnu par son **jeton de licence** (`Authorization: Bearer <jeton>`, en-tête `X-Machine`). Le service décide de ce que son pack permet et l'indique ; Jana s'y adapte (elle n'envoie pas plus, et ne garde pas plus de copies). Les fichiers sont **chiffrés par Jana avant l'envoi** (AES-256-GCM, phrase connue du seul client) : le serveur ne peut pas les lire, et n'a pas à le faire.
+Le client coche **une seule case** (« Sauvegarder sur Internet ») : il ne voit ni serveur, ni port, ni phrase de chiffrement. Jana envoie chaque nuit (heure réglable, 00:01 par défaut) la copie de sa base, **chiffrée automatiquement** avec une clé propre à sa licence.
 
-| Route | Rôle | Réponse |
+- **Une seule copie en ligne par client** : l'envoi de la nuit remplace la précédente (espace limité). Le service supprime les autres copies au dépôt.
+- **Clé de chiffrement** : générée par le service pour chaque licence (`GET /sauvegarde/cle`), distribuée à l'application sur HTTPS (jeton de licence + machine). Le client n'a rien à saisir ni à retenir, et la retrouve en se reconnectant à son compte après une panne. Conséquence : le service peut techniquement déchiffrer les copies ; à mentionner dans les conditions d'utilisation.
+- **Restauration** : au premier lancement, après la connexion au compte, l'assistant propose « Restaurer mes données » si une copie existe. Depuis Paramètres → Sauvegarde, le client peut aussi la restaurer ou la **télécharger** (déchiffrée, en base `.db`).
+- **Administration** (`/admin` → Licences) : date de la dernière copie, **Télécharger** (copie chiffrée) et **Clé** pour l'assistance (`node outils/dechiffrer-sauvegarde.mjs copie.jbk CLE sortie.db`). La clé n'apparaît jamais dans les listes.
+
+| Route (jeton de licence) | Rôle | Réponse |
 |---|---|---|
-| `GET /sauvegarde/etat` | Ce que permet l'offre du client | `{ "quota_mo": 500, "utilise_mo": 38, "copies_max": 30, "taille_max_mo": 50 }` |
-| `GET /sauvegarde/liste` | Ses copies | `[ { "nom": "jana-2026-11-26.jbk", "taille": 4182312 } ]` |
-| `POST /sauvegarde/depot?nom=jana-AAAA-MM-JJ.jbk` | Dépose une copie (corps binaire) | `{ "ok": true }` ou `{ "erreur": "…" }` |
-| `GET /sauvegarde/telecharger?nom=…` | Récupère une copie | octets |
-| `DELETE /sauvegarde/supprimer?nom=…` | Supprime une copie | `{ "ok": true }` |
+| `GET /sauvegarde/cle` | Clé de chiffrement de la licence (créée au premier appel) | `{ "cle": "…43 caractères…" }` |
+| `GET /sauvegarde/etat` | Ce que permet l'offre du client | `{ "quota_mo": 500, "utilise_mo": 38, "copies_max": 1, "taille_max_mo": 50 }` |
+| `GET /sauvegarde/liste` | Sa copie | `[ { "nom": "jana-sauvegarde.jbk", "taille": 4182312, "quand": "…" } ]` |
+| `POST /sauvegarde/depot?nom=jana-sauvegarde.jbk` | Dépose la copie (corps binaire) ; remplace la précédente | `{ "ok": true }` ou `{ "erreur": "…" }` |
+| `GET /sauvegarde/telecharger?nom=…` | Récupère la copie | octets |
+| `DELETE /sauvegarde/supprimer?nom=…` | Supprime la copie | `{ "ok": true }` |
 
-Règles côté service : n'accepter que les noms `jana-*.jbk` ; isoler chaque client dans son dossier (identifiant tiré de la licence, jamais d'un paramètre) ; refuser au-delà de `taille_max_mo` ou du quota ; une licence révoquée ou expirée ne peut plus déposer mais peut **toujours télécharger** ses copies.
+Une licence expirée ne peut plus déposer (402) mais ses copies restent téléchargeables. Le FTP/FTPS reste disponible comme réglage avancé du noyau (non proposé dans l'interface).
 
 ## Mises à jour automatiques (`GET /maj`)
 `GET https://jana.jawladev.com/api/maj?version=0.4.0&canal=stable` (en-têtes `Authorization: Bearer <jeton>` et `X-Machine`).

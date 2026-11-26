@@ -25,9 +25,8 @@
 </head>
 <body>
 <main id="m"><div class="marque">Jana · جنى</div><div id="c"></div></main>
-<input id="s" autofocus autocomplete="off" inputmode="none">
 <script>
-  const s = document.getElementById('s'), c = document.getElementById('c');
+  const c = document.getElementById('c');
   let t = null;
   const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (k) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[k]));
   const fmt = (n) => Number(n).toLocaleString('fr-DZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -43,8 +42,29 @@
         (r.promo ? '<div class="promo">Promotion : ' + esc(r.promo.achetez) + ' achetés = ' + esc(r.promo.offert) + ' offert(s)</div>' : ''));
     } catch (e) { afficher('<div class="erreur">Service indisponible</div>'); }
   }
-  s.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const v = s.value.trim(); s.value = ''; if (v) lire(v); } });
-  document.addEventListener('click', () => s.focus()); setInterval(() => document.activeElement !== s && s.focus(), 2000);
+  // Lecture au clavier virtuel du scanner, sans dépendre du focus : on écoute toute la page.
+  // Tolère le clavier AZERTY (chiffres en « &é"'(-è_çà »), le clavier arabe, la fin par Entrée ou Tab.
+  const AZ = { '&': '1', 'é': '2', '"': '3', "'": '4', '(': '5', '-': '6', 'è': '7', '_': '8', 'ç': '9', 'à': '0' };
+  const normaliser = (b) => {
+    let v = String(b || '').trim().replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/[\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
+    const sym = [...v].filter((c) => c in AZ).length;
+    if (v.length >= 6 && sym >= v.length / 2 && /^[0-9&é"'(\-è_çà]+$/.test(v)) v = v.replace(/[&é"'(\-è_çà]/g, (c) => AZ[c]);
+    return v;
+  };
+  let tampon = '', dernier = 0;
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const now = Date.now();
+    if (now - dernier > 300) tampon = '';           // pause : nouvelle lecture
+    dernier = now;
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      const v = normaliser(tampon); tampon = '';
+      if (v.length >= 3) lire(v);
+      return;
+    }
+    if (e.key.length === 1) { tampon += e.key; e.preventDefault(); }
+  });
   repos();
 </script>
 </body>

@@ -2,7 +2,13 @@
 
 Langue : français (réponses et messages de commit).
 
-## Où on en est (v0.3.0, branche `claude/reconstruction-v01`)
+## Où on en est (v0.6.0, branche `main`)
+
+**Une seule branche : `main`.** Le build « Installateur Windows » part à chaque modification du code de l'application (pas pour `service/`, `docs/` ni les `.md`) ; l'artefact s'appelle `Jana-Setup_<version>`. Le service `jana.jawladev.com` (dossier `service/`) se déploie automatiquement à chaque modification de `service/`. Voir `docs/SERVICE.md`.
+
+**Nouveautés 0.6.0** (détails dans `docs/A-FAIRE.md`, section « Fait ») : tableau de bord intelligent et rapports avec graphiques (`core/analyse.js`, `src/graphiques.tsx`) ; profils personnalisables, droits de visibilité (prix d'achat, chiffre d'affaires, finances), plafonds par utilisateur, droits par dépôt (`core/profils.js`, `src/pages/Acces.tsx`) ; sauvegarde Internet automatique à clé de licence, une copie, restauration à l'installation ; scanner tolérant aux claviers AZERTY/arabe ; connexion unique (compte du magasin, démo, compte Jana) ; commande depuis un fournisseur ; désinstallation avec suppression facultative des données (`build/installer.nsh`) ; dates jj/mm/aaaa.
+
+**Ancien état (v0.3.0)**
 
 - v0.1 : noyau, interface, Electron, workflow Windows. v0.2 : point de vente tactile. **v0.3 : lots 1, 2 et 3** (voir README : prix et marges, CMP, fidélité d'origine, échange, échéancier, clôtures, droits fins, modules activables, lots et péremption, séries, kits, douane, export comptable, étiquettes, réseau multi-postes) et habillage **Jana** (nom, logo, icône, installateur `Jana-Setup-x.y.z.exe`).
 - 61 tests du noyau et du serveur ; parcours navigateur complet ; application Electron (Linux) vérifiée, réseau multi-postes compris. **Aucun installateur n'a été compilé pour la v0.3** (demande du propriétaire) : les commits des lots portent `[skip ci]`. Pour compiler : pousser un commit sans `[skip ci]`, ou lancer le workflow à la main.

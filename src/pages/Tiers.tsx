@@ -8,7 +8,7 @@ export type Tiers = { id?: number; code: string; type: string; nom_fr: string; [
 type Ligne = { date: string; libelle: string; debit: number; credit: number; solde: number };
 const TYPES_X = ['E', 'R', 'K'];
 
-export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
+export default function TiersPage({ genre, onCommander }: { genre: 'C' | 'F' | 'X'; onCommander?: (tiersId: number) => void }) {
   const t = useT();
   const ech = useModule('echeancier');
   const [rech, setRech] = useState('');
@@ -56,13 +56,15 @@ export default function TiersPage({ genre }: { genre: 'C' | 'F' | 'X' }) {
       <Table<Tiers> lignes={liste} onClick={(x) => { setE(''); setOnglet('identite'); setEdit(x); }} cols={[
         { titre: t('code'), rendu: (x) => x.code }, { titre: t('nom'), rendu: (x) => x.nom_fr }, ...(genre === 'X' ? [{ titre: t('type'), rendu: (x: Tiers) => nomType(x.type) }] : []),
         { titre: t('tel'), rendu: (x) => x.tel ?? '' }, { titre: t('ville'), rendu: (x) => x.ville ?? '' },
-        ...(genre === 'X' ? [{ titre: t('points_tiers'), num: true, rendu: (x: Tiers) => (x.type === 'K' ? x.points : '') }] : [{ titre: t('solde'), num: true, rendu: (x: Tiers) => <span className={(x.solde ?? 0) > 0 ? 'neg' : ''}>{fmt(x.solde)}</span> }]),
+        ...(genre === 'X' ? [{ titre: t('points_tiers'), num: true, rendu: (x: Tiers) => (x.type === 'K' ? x.points : '') }] : [{ titre: t('solde'), num: true, rendu: (x: Tiers) => <span className={(x.solde ?? 0) > 0 ? 'neg' : ''}>{fmt(x.solde)}</span> }, { titre: t('solde_max'), num: true, rendu: (x: Tiers) => (x.solde_max ? <span className={(x.solde ?? 0) > x.solde_max ? 'neg' : ''}>{fmt(x.solde_max)}</span> : '') }]),
         { titre: t('statut'), rendu: (x) => (x.bloque ? <span className="etiquette alerte">{t('bloque')}</span> : '') },
+        ...(genre === 'F' && onCommander ? [{ titre: '', rendu: (x: Tiers) => (x.id && !x.bloque ? <button onClick={(ev) => { ev.stopPropagation(); onCommander(x.id!); }}>{t('nouvelle_commande')}</button> : '') }] : []),
       ]} />
       {importer && genre !== 'X' && <ImportArticles mode="tiers" type={genre} onClose={() => setImporter(false)} onFait={() => recharger()} />}
       {edit && (
         <Modal large titre={edit.id ? edit.nom_fr : t('nouveau')} onClose={() => setEdit(null)}>
           <Erreur texte={e} />
+          {genre === 'F' && edit.id && onCommander && <p><button className="primaire" onClick={() => { const id = edit.id!; setEdit(null); onCommander(id); }}>{t('nouvelle_commande')}</button></p>}
           {onglets.length > 1 && <Onglets liste={onglets} actif={onglet} onChange={setOnglet} />}
           {onglet === 'identite' && (
             <div className="grille">

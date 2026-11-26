@@ -68,11 +68,16 @@ const vues = {
   },
   async licences() {
     const l = await api('licences');
-    $('#m').innerHTML = `<div class="carte"><h3>Licences</h3><table><tr><th>N°</th><th>Client</th><th>Postes</th><th>Expire</th><th>Canal</th><th>PC activé</th><th>Dernière vérif.</th><th>Espace</th><th></th></tr>${l.map((x) => `<tr><td>L-${x.id}${x.fictive == 1 ? ' (fictive)' : ''}</td><td>${esc(x.client)}<br><small>${esc(x.identifiant)}</small></td><td>${x.places}</td><td>${esc(x.expire)}</td><td>${esc(x.canal)}</td><td><small>${esc(x.machine || '—')}</small></td><td>${esc(x.derniere_verif || '—')}</td><td>${(x.utilise / 1048576).toFixed(1)} / ${x.quota_mo} Mo</td>
+    $('#m').innerHTML = `<div class="carte"><h3>Licences</h3><table><tr><th>N°</th><th>Client</th><th>Postes</th><th>Expire</th><th>Canal</th><th>PC activé</th><th>Dernière vérif.</th><th>Espace</th><th>Sauvegarde Internet</th><th></th></tr>${l.map((x) => `<tr><td>L-${x.id}${x.fictive == 1 ? ' (fictive)' : ''}</td><td>${esc(x.client)}<br><small>${esc(x.identifiant)}</small></td><td>${x.places}</td><td>${esc(x.expire)}</td><td>${esc(x.canal)}</td><td><small>${esc(x.machine || '—')}</small></td><td>${esc(x.derniere_verif || '—')}</td><td>${(x.utilise / 1048576).toFixed(1)} / ${x.quota_mo} Mo</td><td>${x.derniere_sauvegarde ? esc(x.derniere_sauvegarde.slice(0, 16).replace('T', ' ')) + ' <button class="b" data-act="tel" data-id="' + x.id + '">Télécharger</button> <button class="b" data-act="cle" data-id="' + x.id + '">Clé</button>' : '—'}</td>
       <td>${x.revoquee == 1 ? '<b class="err">révoquée</b> <button class="b" data-act="rev0" data-id="' + x.id + '">Réactiver</button>' : '<button class="b d" data-act="rev1" data-id="' + x.id + '">Révoquer</button>'} <button class="b" data-act="pc" data-id="${x.id}">Libérer le PC</button> <button class="b" data-act="prol" data-id="${x.id}">Prolonger</button></td></tr>`).join('')}</table></div>`;
     $('#m').onclick = lier(async (ev) => {
       const a = ev.target.dataset.act, id = Number(ev.target.dataset.id); if (!a) return;
       if (a === 'rev1' && confirm('Révoquer cette licence ? Jana passera en lecture seule à la prochaine vérification.')) await api('licences/revoquer', { id, revoquee: true });
+      if (a === 'tel') {   // copie chiffrée de la licence (assistance) : téléchargée avec la session administrateur
+        const r = await fetch('/api/admin/sauvegarde/telecharger?licence=' + id, { headers: { 'X-Admin': jeton } });
+        if (!r.ok) throw new Error('Aucune sauvegarde'); const b = await r.blob(); const u = document.createElement('a'); u.href = URL.createObjectURL(b); u.download = 'jana-licence-' + id + '.jbk'; u.click(); return;
+      }
+      if (a === 'cle') { const d = await api('sauvegarde/cle?licence=' + id); prompt('Clé de chiffrement de cette licence (assistance uniquement). Déchiffrement : node outils/dechiffrer-sauvegarde.mjs fichier.jbk', d.cle || '—'); return; }
       if (a === 'rev0') await api('licences/revoquer', { id, revoquee: false });
       if (a === 'pc' && confirm('Libérer le PC activé ? Le client pourra réactiver sur un autre ordinateur.')) await api('licences/liberer-pc', { id });
       if (a === 'prol') { const d = prompt('Nouvelle date d\'expiration (AAAA-MM-JJ) :'); if (d) await api('licences/prolonger', { id, expire: d }); }

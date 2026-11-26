@@ -174,7 +174,8 @@ export function creerCaisse(db, api, o) {
       const bilan = methodes.pos_bilan({ id: s.id }, user);
       const ecart = arrondi(num(especes_comptees) - bilan.especes_attendues);
       run("UPDATE sessions_caisse SET clos_le = datetime('now'), especes_comptees = ?, attendu = ?, ecart = ? WHERE id = ?", num(especes_comptees), bilan.especes_attendues, ecart, s.id);
-      return methodes.pos_bilan({ id: s.id }, user);
+      const toleree = o.ext.plafond(user, 'ecart_max');
+      return { ...methodes.pos_bilan({ id: s.id }, user), ecart_hors_tolerance: toleree !== null && Math.abs(ecart) > toleree, ecart_max: toleree };
     },
     pos_sessions_liste(_a, user) {
       autoriser(user, 'ventes');
@@ -204,7 +205,7 @@ export function creerCaisse(db, api, o) {
         const l = norm.find((x) => !x.manuel && Math.abs(x.prix_ht - x.prix_ref) > 0.005);
         if (l) erreur(`Modification de prix non autorisée (${l.designation})`);
       }
-      if (!hl && num(remise_pct) > 0 && !o.ext.permis(user, 'remise_haute', superviseur) && num(remise_pct) > num(params().pos_remise_max, 100)) erreur('Remise supérieure au maximum autorisé');
+      if (!hl && num(remise_pct) > 0 && !o.ext.permis(user, 'remise_haute', superviseur) && num(remise_pct) > (o.ext.plafond(user, 'remise_max') ?? num(params().pos_remise_max, 100))) erreur('Remise supérieure au maximum autorisé');
       const date = hl?.date && /^\d{4}-\d{2}-\d{2}$/.test(hl.date) ? hl.date : aujourdhui();
       const all = promotions(norm, tiers, date);
       const tot = calculerTotaux({ lignes: all, remise_pct, exonere: !!tiers.exonere_tva }, params());
@@ -238,7 +239,7 @@ export function creerCaisse(db, api, o) {
 
       return transaction(db, () => {
         let doc = api.documents_enregistrer({
-          domaine: 'V', type: 'TK', date, tiers_id: tiers.id, depot_id: 1, remise_pct, timbre_actif: 0, origine_id: avoir ? avoir.origine_id : null,
+          domaine: 'V', type: 'TK', date, tiers_id: tiers.id, depot_id: o.ext.depotPos(user), remise_pct, timbre_actif: 0, origine_id: avoir ? avoir.origine_id : null,
           lignes: all.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: l.remise_pct, tva_taux: l.tva_taux, series: l.series, lot_id: l.lot_id })),
         }, user);
         run('UPDATE documents SET session_id = ? WHERE id = ?', session.id, doc.id);
@@ -313,6 +314,8 @@ export function creerCaisse(db, api, o) {
       autoriser(user, 'caisse', true);
       if (!o.ext.permis(user, 'annuler_ticket', superviseur)) erreur('Annulation réservée à un responsable');
       const tk = chargerDoc(id);
+      const plafondAnnul = o.ext.plafond(user, 'annulation_max');
+      if (plafondAnnul !== null && Number(tk.net_a_payer) > plafondAnnul && !o.ext.superviseurValide(superviseur, 'annuler_ticket')) erreur(`Annulation au-dessus de votre plafond (${plafondAnnul}) : un responsable doit la valider`);
       if (tk.type !== 'TK' || tk.statut !== 'valide') erreur('Seul un ticket validé peut être annulé');
       if (un("SELECT 1 AS x FROM documents WHERE origine_id = ? AND statut = 'valide'", id)) erreur('Ce ticket est déjà annulé ou fait l\'objet d\'un échange');
       return transaction(db, () => {

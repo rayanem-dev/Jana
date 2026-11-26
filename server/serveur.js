@@ -68,7 +68,7 @@ export function demarrerServeur({ api, identite = null, tls = null, version = nu
           return envoyer(200, { ok: true });
         }
         if (typeof api[methode] !== 'function') return envoyer(404, { erreur: 'Méthode inconnue' });
-        return envoyer(200, { ok: api[methode](args, s.user) });
+        return envoyer(200, { ok: api._exposer(methode, args, s.user) });
       } catch (e) { return envoyer(400, { erreur: e.message }); }
     }
     // Carte d'identité publique (nom du magasin, version) : sert aux postes pour reconnaître le serveur.

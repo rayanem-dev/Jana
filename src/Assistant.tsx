@@ -168,15 +168,30 @@ function Compte({ onSuite, onRetour }: { onSuite: () => void; onRetour: () => vo
   const t = useT();
   const [f, setF] = useState({ identifiant: '', mdp: '' });
   const [e, setE] = useState('');
-  const [etat, setEtat] = useState<'' | 'attente' | 'demo' | 'test'>('');
+  const [etat, setEtat] = useState<'' | 'attente' | 'demo' | 'test' | 'restaure'>('');
+  const [copie, setCopie] = useState<{ quand: string; taille: number } | null>(null);
   const entrer = async (ev?: React.FormEvent, o = f) => {
     ev?.preventDefault(); setE(''); setEtat('attente');
     const r = await window.gc!.licence.compte(o);
     if (r.erreur) { setE(r.erreur); setEtat(''); return; }
     if (r.demo) { setEtat('demo'); return; }          // Jana redémarre en mode démonstration
+    if (!r.test) {                                      // licence activée : une copie en ligne existe-t-elle (réinstallation après une panne) ?
+      const d = await window.gc!.sauvegarde.internetDepart().catch(() => ({ ok: null }));
+      if (d.ok) { setCopie(d.ok); setEtat(''); return; }
+    }
     setEtat(r.test ? 'test' : ''); onSuite();
   };
+  const restaurer = async () => { setE(''); setEtat('restaure'); const r = await window.gc!.sauvegarde.restaurerDepart(); if (r.erreur) { setE(r.erreur); setEtat(''); } };
   if (etat === 'demo') return <p className="doux">{t('ac_redemarrage')}</p>;
+  if (etat === 'restaure') return <><Erreur texte={e} /><p className="doux">{t('sv_depart_encours')}</p></>;
+  if (copie) return (
+    <div className="grille-form">
+      <h2>{t('sv_depart_titre')}</h2>
+      <p className="doux">{t('sv_depart_aide').replace('{d}', copie.quand.slice(0, 16).replace('T', ' '))}</p>
+      <Erreur texte={e} />
+      <div className="actions"><button onClick={onSuite}>{t('sv_depart_nouveau')}</button><button className="primaire" onClick={restaurer}>{t('sv_depart_restaurer')}</button></div>
+    </div>
+  );
   return (
     <form onSubmit={entrer} className="grille-form">
       <h2>{t('ac_titre')}</h2>

@@ -12,6 +12,8 @@ import { creerReappro } from './reappro.js';
 import { creerAudit, auditerMethodes } from './audit.js';
 import { creerReception } from './reception.js';
 import { creerJournee } from './journee.js';
+import { creerAnalyse } from './analyse.js';
+import { creerProfils } from './profils.js';
 import { creerBoutique } from './boutique.js';
 
 export const TYPES = {
@@ -28,19 +30,19 @@ const SUITES = { DV: ['CV', 'BL', 'FA'], CV: ['BL', 'FA'], BL: ['FA', 'AV'], FA:
 // Droits fins par défaut de chaque profil (ajustables par utilisateur : voir core/controle.js).
 export const DROITS_ROLE = {
   admin: ['*'],
-  ventes: ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute'],
+  ventes: ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'voir_prix_achat', 'voir_ca', 'voir_finances'],
   caissier: [],
-  achats: ['supprimer_doc'],
-  tresorerie: [],
-  stock: [],
+  achats: ['supprimer_doc', 'voir_prix_achat', 'voir_ca', 'voir_finances'],
+  tresorerie: ['voir_ca', 'voir_finances'],
+  stock: ['voir_prix_achat'],
 };
-const ROLES_MODULES = {
+export const ROLES_MODULES = {
   admin: ['*'],
-  ventes: ['ventes', 'articles', 'tiers', 'stock:lecture', 'tresorerie', 'caisse', 'tableau'],
-  caissier: ['ventes', 'caisse', 'articles:lecture', 'tiers', 'stock:lecture'],
-  achats: ['achats', 'articles', 'tiers', 'stock:lecture', 'tableau'],
-  tresorerie: ['tresorerie', 'tiers:lecture', 'tableau'],
-  stock: ['stock', 'articles', 'achats:lecture'],
+  ventes: ['ventes', 'articles', 'tiers', 'stock:lecture', 'tresorerie', 'caisse', 'tableau', 'autres_tiers', 'rapports'],
+  caissier: ['ventes', 'caisse', 'articles:lecture', 'tiers'],
+  achats: ['achats', 'articles', 'tiers', 'stock:lecture', 'tableau', 'rapports'],
+  tresorerie: ['tresorerie', 'tiers:lecture', 'tableau', 'rapports'],
+  stock: ['stock', 'articles', 'achats:lecture', 'rapports'],
 };
 
 export const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -81,6 +83,7 @@ export function creerApi(db) {
   const lancer = (nom) => (...args) => hooks[nom].forEach((f) => f(...args));
   const ext = {
     hooks,
+    modulesDe: (u) => ROLES_MODULES[u?.role] || [],   // remplacé par core/profils.js (accès propre à chaque utilisateur)
     droit: (u, d) => !!u && (u.role === 'admin' || (DROITS_ROLE[u.role] || []).includes(d)),
     permis: (u, d) => ext.droit(u, d), // lot 2 : accepte aussi le mot de passe d'un superviseur
     avantEcriture: lancer('avantEcriture'), avantValidation: lancer('avantValidation'),
@@ -91,7 +94,7 @@ export function creerApi(db) {
   function autoriser(user, module, ecriture = false) {
     if (!user) erreur('Non connecté');
     if (module === 'accueil') return; // consultations de base ouvertes à tout utilisateur connecté
-    const m = ROLES_MODULES[user.role] || [];
+    const m = ext.modulesDe(user);
     if (m.includes('*') || m.includes(module)) return;
     if (!ecriture && m.includes(`${module}:lecture`)) return;
     erreur('Accès refusé');
@@ -574,6 +577,8 @@ export function creerApi(db) {
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
   Object.assign(api, creerBoutique(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
   Object.assign(api, creerJournee(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
+  Object.assign(api, creerAnalyse(db, api, { autoriser, q, un, erreur, aujourdhui, ext }));
+  Object.assign(api, creerProfils(db, api, { autoriser, q, un, run, erreur, ext, ROLES_MODULES, DROITS_ROLE }));
   Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).

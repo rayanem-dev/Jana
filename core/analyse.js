@@ -1,0 +1,222 @@
+// Analyse de gestion : tableau de bord intelligent et rapports (ventes, produits rentables, caissiers, familles, clients,
+// fournisseurs, stock, créances). Tout est calculé dans le noyau ; l'interface ne fait que dessiner.
+// Les chiffres qui dévoilent la marge ou le coût exigent le droit « marges » ; le reste dépend de la visibilité du profil.
+const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const JOUR = 86400e3;
+const iso = (t) => new Date(t).toISOString().slice(0, 10);
+const ajouterJours = (d, n) => iso(new Date(`${d}T12:00:00Z`).getTime() + n * JOUR);
+const ecartJours = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / JOUR);
+const variation = (cur, prec) => (prec ? r2(((cur - prec) / Math.abs(prec)) * 100) : (cur ? null : 0));
+
+// Documents de vente à compter : ticket, bon, facture, avoir validés ; un bon déjà facturé n'est pas compté deux fois.
+const BASE = `d.domaine = 'V' AND d.statut = 'valide' AND d.type IN ('TK','BL','FA','AV')
+  AND NOT EXISTS (SELECT 1 FROM documents f2 WHERE f2.origine_id = d.id AND f2.statut = 'valide' AND f2.type = 'FA')`;
+const SIGNE = "CASE d.type WHEN 'AV' THEN -1 ELSE 1 END";
+
+export function creerAnalyse(db, api, o) {
+  const { autoriser, q, un, erreur, aujourdhui, ext } = o;
+
+  const periodePar = (du, au) => {
+    const fin = au || aujourdhui();
+    const debut = du || `${fin.slice(0, 7)}-01`;
+    if (debut > fin) erreur('La date de début est après la date de fin');
+    const nb = ecartJours(debut, fin) + 1;
+    return { du: debut, au: fin, nb, prec_du: ajouterJours(debut, -nb), prec_au: ajouterJours(debut, -1) };
+  };
+
+  function indicateurs(du, au, avecMarge) {
+    const v = un(`SELECT COALESCE(SUM(${SIGNE} * d.total_ht), 0) AS ca, COUNT(DISTINCT CASE WHEN d.type <> 'AV' THEN d.id END) AS tickets,
+        COALESCE(SUM(CASE WHEN d.type = 'AV' THEN d.total_ht ELSE 0 END), 0) AS retours
+      FROM documents d WHERE ${BASE} AND d.date BETWEEN ? AND ?`, du, au);
+    const cout = avecMarge ? un(`SELECT COALESCE(SUM(${SIGNE} * l.qte * COALESCE(l.cout, 0)), 0) AS c FROM lignes l JOIN documents d ON d.id = l.document_id WHERE ${BASE} AND d.date BETWEEN ? AND ?`, du, au).c : null;
+    const achats = un(`SELECT COALESCE(SUM(CASE d.type WHEN 'AF' THEN -1 ELSE 1 END * d.total_ht), 0) AS a FROM documents d
+      WHERE d.domaine = 'A' AND d.statut = 'valide' AND d.type IN ('BR','FF','AF')
+        AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type = 'FF')
+        AND d.date BETWEEN ? AND ?`, du, au).a;
+    const ca = r2(v.ca);
+    return { ca, tickets: v.tickets, panier: v.tickets ? r2(ca / v.tickets) : 0, retours: r2(v.retours), achats: r2(achats), marge: avecMarge ? r2(ca - cout) : null, taux_marge: avecMarge && ca ? r2(((ca - cout) / ca) * 100) : null };
+  }
+
+  /** Chiffre d'affaires par jour (ou par mois au-delà de 93 jours), jours sans vente compris. */
+  function serie(du, au) {
+    const parMois = ecartJours(du, au) + 1 > 93;
+    const rows = q(`SELECT substr(d.date, 1, ${parMois ? 7 : 10}) AS k, COALESCE(SUM(${SIGNE} * d.total_ht), 0) AS ca FROM documents d WHERE ${BASE} AND d.date BETWEEN ? AND ? GROUP BY k`, du, au);
+    const m = new Map(rows.map((r) => [r.k, r2(r.ca)]));
+    const out = [];
+    if (parMois) {
+      for (let d = `${du.slice(0, 7)}-01`; d.slice(0, 7) <= au.slice(0, 7); d = iso(new Date(`${d}T12:00:00Z`).setUTCMonth(new Date(`${d}T12:00:00Z`).getUTCMonth() + 1))) out.push({ k: d.slice(0, 7), ca: m.get(d.slice(0, 7)) || 0 });
+    } else for (let d = du; d <= au; d = ajouterJours(d, 1)) out.push({ k: d, ca: m.get(d) || 0 });
+    return out;
+  }
+
+  return {
+    /** Rapport de ventes regroupé : par jour, mois, article, famille, client, caissier ou heure. */
+    rapport_ventes({ du, au, par = 'article' } = {}, user) {
+      autoriser(user, 'ventes');
+      if (!ext.droit(user, 'voir_ca')) erreur('Accès refusé : chiffre d\'affaires');
+      const marges = !!ext.droit(user, 'marges');
+      const p = periodePar(du, au);
+      const cles = {
+        jour: ['d.date', 'd.date'], mois: ["substr(d.date, 1, 7)", "substr(d.date, 1, 7)"], article: ['a.id', 'a.designation_fr'], famille: ['COALESCE(f.id, 0)', "COALESCE(f.nom_fr, '—')"],
+        client: ['COALESCE(d.tiers_id, 0)', "COALESCE(t.nom_fr, 'Client comptoir')"], caissier: ['COALESCE(d.user_id, 0)', "COALESCE(u.nom, u.login, '—')"],
+      };
+      if (!cles[par]) erreur('Regroupement inconnu');
+      const [cle, lib] = cles[par];
+      const rows = q(`SELECT ${cle} AS cle, ${lib} AS libelle, COUNT(DISTINCT d.id) AS docs, SUM(${SIGNE} * l.qte) AS qte,
+          SUM(${SIGNE} * l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - d.remise_pct / 100)) AS ca, SUM(${SIGNE} * l.qte * COALESCE(l.cout, 0)) AS cout
+        FROM lignes l JOIN documents d ON d.id = l.document_id JOIN articles a ON a.id = l.article_id LEFT JOIN familles f ON f.id = a.famille_id
+          LEFT JOIN tiers t ON t.id = d.tiers_id LEFT JOIN users u ON u.id = d.user_id
+        WHERE ${BASE} AND d.date BETWEEN ? AND ? GROUP BY ${cle} ORDER BY ${par === 'jour' || par === 'mois' ? 'cle' : 'ca DESC'}`, p.du, p.au);
+      const total = rows.reduce((t, r) => t + r.ca, 0);
+      return { periode: p, marges, par, lignes: rows.map((r) => ({ cle: r.cle, libelle: r.libelle, docs: r.docs, qte: r2(r.qte), ca: r2(r.ca), part: total ? r2((r.ca / total) * 100) : 0, marge: marges ? r2(r.ca - r.cout) : null, taux_marge: marges && r.ca ? r2(((r.ca - r.cout) / r.ca) * 100) : null })) };
+    },
+
+    /** Achats par fournisseur, article ou mois. */
+    rapport_achats({ du, au, par = 'fournisseur' } = {}, user) {
+      autoriser(user, 'achats');
+      const p = periodePar(du, au);
+      const cles = { fournisseur: ['COALESCE(d.tiers_id, 0)', "COALESCE(t.nom_fr, '—')"], article: ['a.id', 'a.designation_fr'], mois: ['substr(d.date, 1, 7)', 'substr(d.date, 1, 7)'] };
+      if (!cles[par]) erreur('Regroupement inconnu');
+      const [cle, lib] = cles[par];
+      const sg = "CASE d.type WHEN 'AF' THEN -1 ELSE 1 END";
+      const rows = q(`SELECT ${cle} AS cle, ${lib} AS libelle, COUNT(DISTINCT d.id) AS docs, SUM(${sg} * l.qte) AS qte, SUM(${sg} * l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - d.remise_pct / 100)) AS montant
+        FROM lignes l JOIN documents d ON d.id = l.document_id JOIN articles a ON a.id = l.article_id LEFT JOIN tiers t ON t.id = d.tiers_id
+        WHERE d.domaine = 'A' AND d.statut = 'valide' AND d.type IN ('BR','FF','AF') AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type = 'FF')
+          AND d.date BETWEEN ? AND ? GROUP BY ${cle} ORDER BY ${par === 'mois' ? 'cle' : 'montant DESC'}`, p.du, p.au);
+      const total = rows.reduce((t, r) => t + r.montant, 0);
+      return { periode: p, par, lignes: rows.map((r) => ({ cle: r.cle, libelle: r.libelle, docs: r.docs, qte: r2(r.qte), montant: r2(r.montant), part: total ? r2((r.montant / total) * 100) : 0 })) };
+    },
+
+    /** Stock valorisé, rotation (ventes des 90 derniers jours) et couverture en jours. */
+    rapport_stock_valorise(_a, user) {
+      autoriser(user, 'stock');
+      if (!ext.droit(user, 'marges') && !ext.droit(user, 'voir_prix_achat')) erreur('Accès refusé : valorisation du stock');
+      const dep = ajouterJours(aujourdhui(), -90);
+      const rows = q(`SELECT a.id, a.code, a.designation_fr, COALESCE(f.nom_fr, '—') AS famille,
+          COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id), 0) AS stock, CASE WHEN a.cmp > 0 THEN a.cmp ELSE a.prix_achat END AS cout,
+          COALESCE((SELECT SUM(CASE d.type WHEN 'AV' THEN -l.qte ELSE l.qte END) FROM lignes l JOIN documents d ON d.id = l.document_id WHERE l.article_id = a.id AND ${BASE} AND d.date >= ?), 0) AS vendu90
+        FROM articles a LEFT JOIN familles f ON f.id = a.famille_id WHERE a.actif = 1 ORDER BY a.designation_fr`, dep);
+      const lignes = rows.map((r) => {
+        const parJour = r.vendu90 / 90;
+        return { id: r.id, code: r.code, designation_fr: r.designation_fr, famille: r.famille, stock: r2(r.stock), cout: r2(r.cout), valeur: r2(r.stock * r.cout), vendu_90j: r2(r.vendu90), couverture_jours: parJour > 0 && r.stock > 0 ? Math.round(r.stock / parJour) : null };
+      });
+      return { total: r2(lignes.reduce((t, l) => t + (l.valeur > 0 ? l.valeur : 0), 0)), lignes };
+    },
+
+    /** TVA collectée (ventes) et déductible (achats) par taux sur la période. */
+    rapport_tva({ du, au } = {}, user) {
+      autoriser(user, 'tresorerie');
+      const p = periodePar(du, au);
+      const calc = (domaine, types, signeNeg) => q(`SELECT CASE WHEN d.total_tva > 0 THEN l.tva_taux ELSE 0 END AS taux,
+          SUM(CASE WHEN d.type = ? THEN -1 ELSE 1 END * l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - d.remise_pct / 100)) AS base
+        FROM lignes l JOIN documents d ON d.id = l.document_id WHERE d.domaine = ? AND d.statut = 'valide' AND d.type IN (${types.map(() => '?').join(',')})
+          AND NOT EXISTS (SELECT 1 FROM documents f WHERE f.origine_id = d.id AND f.statut = 'valide' AND f.type = ?) AND d.date BETWEEN ? AND ? GROUP BY taux ORDER BY taux`,
+        signeNeg, domaine, ...types, domaine === 'V' ? 'FA' : 'FF', p.du, p.au).map((r) => ({ taux: r.taux, base: r2(r.base), tva: r2((r.base * r.taux) / 100) }));
+      const collectee = calc('V', ['TK', 'BL', 'FA', 'AV'], 'AV'); const deductible = calc('A', ['BR', 'FF', 'AF'], 'AF');
+      const somme = (l) => r2(l.reduce((t, x) => t + x.tva, 0));
+      return { periode: p, collectee, deductible, total_collectee: somme(collectee), total_deductible: somme(deductible), a_payer: r2(somme(collectee) - somme(deductible)) };
+    },
+
+    /** Créances et dettes par ancienneté (courant, 1-30, 31-60, plus de 60 jours) : de quoi relancer ou payer dans l'ordre. */
+    rapport_anciennete({ sens = 'C' } = {}, user) {
+      autoriser(user, 'tresorerie');
+      const admin = { ...user, role: 'admin' };
+      const tranches = [0, 0, 0, 0];
+      const lignes = [];
+      for (const t of api.tiers_liste({ type: sens }, admin)) {
+        if ((t.solde || 0) <= 0.005) continue;
+        const imp = api.tiers_impayes({ id: t.id }, admin);
+        const r = [0, 0, 0, 0];
+        for (const d of imp) { const age = Math.max(0, ecartJours(d.echeance || d.date, aujourdhui())); r[age <= 0 ? 0 : age <= 30 ? 1 : age <= 60 ? 2 : 3] += d.reste; }
+        const reste = r.reduce((a, b) => a + b, 0);
+        const ecart = t.solde - reste;     // solde initial et mouvements hors documents : rangés en « courant »
+        if (ecart > 0.005) r[0] += ecart;
+        r.forEach((x, i) => { tranches[i] += x; });
+        lignes.push({ id: t.id, nom_fr: t.nom_fr, nom_ar: t.nom_ar, courant: r2(r[0]), t1: r2(r[1]), t2: r2(r[2]), t3: r2(r[3]), total: r2(t.solde) });
+      }
+      lignes.sort((a, b) => b.total - a.total);
+      return { sens, tranches: tranches.map(r2), lignes };
+    },
+
+    /** Tableau de bord : indicateurs comparés à la période précédente, tendances, classements et alertes à traiter. */
+    analyse_tableau({ du, au } = {}, user) {
+      autoriser(user, 'tableau');
+      if (!ext.droit(user, 'voir_ca')) erreur('Accès refusé : chiffre d\'affaires');
+      const marges = !!ext.droit(user, 'marges');
+      const p = periodePar(du, au);
+      const cur = indicateurs(p.du, p.au, marges); const prec = indicateurs(p.prec_du, p.prec_au, marges);
+      const v = (k) => variation(cur[k], prec[k]);
+      const kpi = { ...cur, var_ca: v('ca'), var_tickets: v('tickets'), var_panier: v('panier'), var_achats: v('achats'), var_marge: marges ? v('marge') : null, prec: { ca: prec.ca, tickets: prec.tickets, panier: prec.panier, marge: prec.marge } };
+      const courbe = serie(p.du, p.au); const courbePrec = serie(p.prec_du, p.prec_au);
+      const aujourd = aujourdhui();
+      const jour = indicateurs(aujourd, aujourd, marges); const hier = indicateurs(ajouterJours(aujourd, -1), ajouterJours(aujourd, -1), marges);
+      const sem = indicateurs(ajouterJours(aujourd, -6), aujourd, marges); const semPrec = indicateurs(ajouterJours(aujourd, -13), ajouterJours(aujourd, -7), marges);
+
+      // Ventes par heure de la journée (tickets de caisse de la période, heure locale)
+      const heures = Array.from({ length: 24 }, (_, h) => ({ h, ca: 0, n: 0 }));
+      for (const r of q("SELECT d.cree_le, d.total_ht FROM documents d WHERE d.domaine = 'V' AND d.statut = 'valide' AND d.type = 'TK' AND d.date BETWEEN ? AND ?", p.du, p.au)) {
+        const t = new Date(`${String(r.cree_le).replace(' ', 'T')}Z`); const h = Number.isNaN(t.getTime()) ? null : t.getHours();
+        if (h !== null) { heures[h].ca += r.total_ht; heures[h].n += 1; }
+      }
+      heures.forEach((x) => { x.ca = r2(x.ca); });
+
+      // Produits : chiffre d'affaires, quantités, marge
+      const produits = q(`SELECT a.id, a.code, a.designation_fr, a.designation_ar, COALESCE(f.nom_fr, '—') AS famille, COALESCE(f.nom_ar, f.nom_fr, '—') AS famille_ar,
+          SUM(${SIGNE} * l.qte) AS qte, SUM(${SIGNE} * l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - d.remise_pct / 100)) AS ca,
+          SUM(${SIGNE} * l.qte * COALESCE(l.cout, 0)) AS cout
+        FROM lignes l JOIN documents d ON d.id = l.document_id JOIN articles a ON a.id = l.article_id LEFT JOIN familles f ON f.id = a.famille_id
+        WHERE ${BASE} AND d.date BETWEEN ? AND ? GROUP BY a.id ORDER BY ca DESC LIMIT 60`, p.du, p.au)
+        .map((r) => ({ id: r.id, code: r.code, designation_fr: r.designation_fr, designation_ar: r.designation_ar, famille: r.famille, famille_ar: r.famille_ar, qte: r2(r.qte), ca: r2(r.ca), marge: marges ? r2(r.ca - r.cout) : null, taux_marge: marges && r.ca ? r2(((r.ca - r.cout) / r.ca) * 100) : null }));
+
+      // Familles
+      const familles = q(`SELECT COALESCE(f.nom_fr, '—') AS nom_fr, COALESCE(f.nom_ar, f.nom_fr, '—') AS nom_ar,
+          SUM(${SIGNE} * l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - d.remise_pct / 100)) AS ca, SUM(${SIGNE} * l.qte * COALESCE(l.cout, 0)) AS cout
+        FROM lignes l JOIN documents d ON d.id = l.document_id JOIN articles a ON a.id = l.article_id LEFT JOIN familles f ON f.id = a.famille_id
+        WHERE ${BASE} AND d.date BETWEEN ? AND ? GROUP BY f.id ORDER BY ca DESC`, p.du, p.au)
+        .map((r) => ({ nom_fr: r.nom_fr, nom_ar: r.nom_ar, ca: r2(r.ca), marge: marges ? r2(r.ca - r.cout) : null }));
+
+      // Caissiers (ventes de caisse), avec annulations, remises et écarts de caisse
+      const caissiers = q(`SELECT u.id, COALESCE(u.nom, u.login) AS nom, COUNT(DISTINCT CASE WHEN d.type = 'TK' THEN d.id END) AS tickets,
+          COALESCE(SUM(CASE WHEN d.type = 'TK' THEN d.total_ht ELSE 0 END), 0) AS ca, COALESCE(SUM(CASE WHEN d.type = 'TK' THEN d.total_remise ELSE 0 END), 0) AS remises,
+          COUNT(DISTINCT CASE WHEN d.type = 'AV' THEN d.id END) AS annulations, COALESCE(SUM(CASE WHEN d.type = 'AV' THEN d.total_ht ELSE 0 END), 0) AS montant_annul
+        FROM documents d JOIN users u ON u.id = d.user_id WHERE ${BASE} AND d.type IN ('TK','AV') AND d.date BETWEEN ? AND ? GROUP BY u.id ORDER BY ca DESC`, p.du, p.au)
+        .map((r) => {
+          const marge = marges ? un(`SELECT COALESCE(SUM(l.qte * COALESCE(l.cout, 0)), 0) AS c FROM lignes l JOIN documents d ON d.id = l.document_id WHERE ${BASE} AND d.type = 'TK' AND d.user_id = ? AND d.date BETWEEN ? AND ?`, r.id, p.du, p.au).c : null;
+          const ec = un("SELECT COALESCE(SUM(ecart), 0) AS e, COUNT(CASE WHEN ecart IS NOT NULL AND ABS(ecart) > 0.005 THEN 1 END) AS n FROM sessions_caisse WHERE user_id = ? AND substr(ouvert_le, 1, 10) BETWEEN ? AND ?", r.id, p.du, p.au);
+          return { id: r.id, nom: r.nom, tickets: r.tickets, ca: r2(r.ca), panier: r.tickets ? r2(r.ca / r.tickets) : 0, marge: marges ? r2(r.ca - marge) : null, remises: r2(r.remises), annulations: r.annulations, montant_annul: r2(r.montant_annul), ecart_caisse: r2(ec.e), sessions_ecart: ec.n };
+        });
+
+      // Clients et fournisseurs
+      const clients = q(`SELECT t.id, t.nom_fr, t.nom_ar, SUM(${SIGNE} * d.total_ht) AS ca, COUNT(DISTINCT CASE WHEN d.type <> 'AV' THEN d.id END) AS nb FROM documents d JOIN tiers t ON t.id = d.tiers_id
+        WHERE ${BASE} AND d.date BETWEEN ? AND ? GROUP BY t.id ORDER BY ca DESC LIMIT 8`, p.du, p.au).map((r) => ({ ...r, ca: r2(r.ca) }));
+      const admin = { ...user, role: 'admin' };
+      const creances = api.tiers_liste({ type: 'C' }, admin).filter((t) => (t.solde || 0) > 0.005).sort((a, b) => b.solde - a.solde).slice(0, 6).map((t) => ({ id: t.id, nom_fr: t.nom_fr, nom_ar: t.nom_ar, solde: r2(t.solde), plafond: t.solde_max || 0 }));
+      const dettes = api.tiers_liste({ type: 'F' }, admin).filter((t) => (t.solde || 0) > 0.005).sort((a, b) => b.solde - a.solde).slice(0, 6).map((t) => ({ id: t.id, nom_fr: t.nom_fr, nom_ar: t.nom_ar, solde: r2(t.solde) }));
+
+      // Alertes à traiter
+      const stockSql = '(SELECT COALESCE(SUM(qte), 0) FROM stock_mouvements WHERE article_id = a.id)';
+      const bas = q(`SELECT a.id, a.code, a.designation_fr, a.designation_ar, a.seuil_alerte, ${stockSql} AS stock FROM articles a WHERE a.actif = 1 AND a.seuil_alerte > 0 AND ${stockSql} <= a.seuil_alerte ORDER BY (${stockSql} - a.seuil_alerte) LIMIT 8`);
+      const nbRuptures = un(`SELECT COUNT(*) AS n FROM articles a WHERE a.actif = 1 AND ${stockSql} <= 0`).n;
+      const negatifs = un(`SELECT COUNT(*) AS n FROM articles a WHERE a.actif = 1 AND ${stockSql} < -0.0005`).n;
+      const limiteDormant = ajouterJours(aujourd, -60);
+      const dormants = q(`SELECT a.id, a.code, a.designation_fr, a.designation_ar, ${stockSql} AS stock, ${stockSql} * CASE WHEN a.cmp > 0 THEN a.cmp ELSE a.prix_achat END AS valeur
+        FROM articles a WHERE a.actif = 1 AND ${stockSql} > 0 AND NOT EXISTS (SELECT 1 FROM lignes l JOIN documents d ON d.id = l.document_id WHERE l.article_id = a.id AND d.domaine = 'V' AND d.statut = 'valide' AND d.date >= ?)
+        ORDER BY valeur DESC LIMIT 8`, limiteDormant).map((r) => ({ ...r, stock: r2(r.stock), valeur: marges ? r2(r.valeur) : null }));
+      const retard = q(`SELECT d.id, d.ref, d.date, t.nom_fr AS fournisseur, d.net_a_payer FROM documents d LEFT JOIN tiers t ON t.id = d.tiers_id
+        WHERE d.domaine = 'A' AND d.type = 'CA' AND d.statut = 'valide' AND d.date < ? AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.origine_id = d.id AND r.statut = 'valide' AND r.type IN ('BR','FF'))
+        ORDER BY d.date LIMIT 8`, ajouterJours(aujourd, -7)).map((r) => ({ ...r, jours: ecartJours(r.date, aujourd) }));
+      const ecarts = q("SELECT s.id, substr(s.ouvert_le, 1, 10) AS date, COALESCE(u.nom, u.login) AS caissier, s.ecart FROM sessions_caisse s JOIN users u ON u.id = s.user_id WHERE s.ecart IS NOT NULL AND ABS(s.ecart) > 0.005 AND substr(s.ouvert_le, 1, 10) BETWEEN ? AND ? ORDER BY ABS(s.ecart) DESC LIMIT 8", p.du, p.au);
+
+      const base = api.tableau_de_bord({}, admin);
+      const peutBase = !!ext.droit(user, 'voir_finances');
+      return {
+        periode: p, marges, kpi,
+        jours: { aujourdhui: jour, hier, semaine: sem, semaine_prec: semPrec },
+        courbe, courbe_prec: courbePrec, heures, produits, familles, caissiers, clients,
+        creances: peutBase ? creances : [], dettes: peutBase ? dettes : [],
+        finances: peutBase ? { creances: base.creances, dettes: base.dettes, tresorerie: base.tresorerie, valeur_stock: marges ? base.valeur_stock : null, factures_impayees: base.factures_impayees } : null,
+        alertes: { stock_bas: bas.map((r) => ({ ...r, stock: r2(r.stock) })), nb_ruptures: nbRuptures, stock_negatif: negatifs, dormants, commandes_retard: retard, ecarts_caisse: ecarts },
+      };
+    },
+  };
+}

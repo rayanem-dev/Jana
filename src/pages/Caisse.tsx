@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { appel, type Materiel } from '../api';
 import { afficher, imprimerPage, imprimerTicket, lireMateriel, ouvrirTiroir } from '../materiel';
 import { useLangue, useT } from '../i18n';
-import { Erreur, Modal, fmt, msg, nomLigne, qfmt, useCharge, useModule, demander } from '../ui';
+import { normaliserCode, toucheImprimable } from '../scanner';
+import { Erreur, Modal, fmt, msg, nomL, nomLigne, qfmt, useCharge, useModule, demander } from '../ui';
 
 type Art = { vente_vrac?: number; id: number; code: string; designation_fr: string; designation_ar?: string; famille_id: number | null; unite: string; prix_ht: number; tva_taux: number; stock: number; suivi_serie?: number; qte_defaut?: number };
 type Panier = { article_id: number; qte: number; prix_ht?: number; series?: string; manuel?: { designation: string; prix_ttc: number; tva_taux: number } };
@@ -154,7 +155,8 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
     return false;
   };
   const rechercher = async () => {
-    const v = terme.trim();
+    const v = normaliserCode(terme);
+    if (v !== terme.trim()) setTerme(v);
     if (!v) return;
     try {
       const r = await appel<Art[]>('pos_rechercher', { terme: v, tiers_id: client?.id });
@@ -219,6 +221,10 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (dlg || recu || supDemande) return;
+      // Lecteur de code-barres : si aucun champ de saisie n'a le focus, la lecture est reprise par le champ de recherche
+      const a = document.activeElement as HTMLElement | null;
+      const dansChamp = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+      if (!dansChamp && toucheImprimable(e)) champRecherche.current?.focus();
       if (e.key === 'F2' && (calc || echange)) { e.preventDefault(); setDlg('paiement'); }
       if (e.key === 'F4') { e.preventDefault(); mettreEnAttente(); }
     };
@@ -309,7 +315,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
         <section className="caisse-catalogue">
           <div className="recherche-pos">
             {mat?.balance.actif && <button className="gros" onClick={peser} title={t('peser')}>⚖{poids !== null ? ` ${qfmt(poids)} kg` : ''}</button>}
-            <input ref={champRecherche} autoFocus value={terme} placeholder={t('scanner')} aria-label={t('rechercher')} onChange={(ev) => setTerme(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && rechercher()} />
+            <input ref={champRecherche} autoFocus value={terme} placeholder={t('scanner')} aria-label={t('rechercher')} onChange={(ev) => setTerme(ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === 'Tab') { if (ev.key === 'Tab' && !terme.trim()) return; ev.preventDefault(); void rechercher(); } }} />
             <button onClick={rechercher}>↵</button>
           </div>
           <div className="raccourcis">
@@ -320,7 +326,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
           </div>
           <div className="onglets">
             <button className={famille === '' ? 'actif' : ''} onClick={() => setFamille('')}>{t('tous')}</button>
-            {familles.map((f) => <button key={f.id} className={famille === f.id ? 'actif' : ''} onClick={() => setFamille(f.id)}>{f.nom_fr}</button>)}
+            {familles.map((f) => <button key={f.id} className={famille === f.id ? 'actif' : ''} onClick={() => setFamille(f.id)}>{nomL(f, langue)}</button>)}
           </div>
           <div className="grille-articles">
             {articles.map((a) => (
@@ -600,6 +606,7 @@ function Cloture({ session, onClose, onFait, onImprimer }: { session: Bilan; onC
     <Modal titre={t('cloturer')} onClose={final ? onFait : onClose}>
       <Erreur texte={e} />
       <LignesBilan b={final ?? b} />
+      {(final as (Bilan & { ecart_hors_tolerance?: boolean; ecart_max?: number | null }) | null)?.ecart_hors_tolerance && <Erreur texte={`${t('ecart_hors_tol')} (${(final as { ecart_max?: number | null }).ecart_max} DA)`} />}
       {!final && <label className="champ"><span>{t('especes_comptees')}</span><input type="number" inputMode="decimal" step="any" value={compte} onChange={(ev) => setCompte(ev.target.value)} autoFocus onKeyDown={(ev) => ev.key === 'Enter' && cloturer()} /></label>}
       <div className="pied">
         {final ? <><button onClick={() => onImprimer(final)}>{t('imprimer')}</button><button className="primaire gros" onClick={onFait}>{t('fermer')}</button></>

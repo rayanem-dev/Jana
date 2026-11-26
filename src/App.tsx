@@ -66,12 +66,21 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
   const entrer = async (ev: React.FormEvent) => {
     ev.preventDefault();
     try { onUser(await appel<User>('login', { login, mdp })); } catch (x) {
-      // demo / demo : ouvre la démonstration (base fictive en mémoire, sans toucher aux vraies données), comme dans l'assistant
-      if (login.trim().toLowerCase() === 'demo' && mdp === 'demo' && !essai && dem?.role !== 'poste' && window.gc?.licence) {
-        setE('');
-        const r = await window.gc.licence.compte({ identifiant: 'demo', mdp: 'demo' });
-        if (r.demo) { setInfo(t('ac_redemarrage')); return; }
-        setE(r.erreur || msg(x)); return;
+      // Connexion unique : si l'identifiant n'est pas un compte du magasin, on essaie le compte Jana (démonstration, ou activation
+      // de la licence tant que ce PC n'est pas activé). Les identifiants du magasin ne sont jamais envoyés quand la licence est active.
+      const jana = window.gc?.licence;
+      if (jana && !essai && dem?.role !== 'poste' && login.trim() && mdp) {
+        const demo = login.trim().toLowerCase() === 'demo' && mdp === 'demo';
+        let aActiver = demo;
+        if (!demo) { try { const e = await jana.etat(); aActiver = e.protegee && !['active', 'tolerance', 'non_protegee', 'demo'].includes(e.etat); } catch { /* aucune activation possible */ } }
+        if (aActiver) {
+          setE(''); setInfo(t('ac_verification'));
+          const r = await jana.compte({ identifiant: login.trim(), mdp });
+          if (r.demo) { setInfo(t('ac_redemarrage')); return; }
+          if (r.ok && !r.test) { setInfo(`${t('ac_active')}${r.client ? ` (${r.client})` : ''}`); return; }
+          setInfo('');
+          if (r.erreur && !demo) { setE(`${msg(x)} — ${r.erreur}`); return; }
+        }
       }
       setE(msg(x));
     }
@@ -98,20 +107,23 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
   );
 }
 
-// Chaque entrée : module à activer (éditions Jana / Bayan) et profils concernés.
-const MENU: { page: Page; cle: string; roles: string[]; module?: string }[] = [
-  { page: 'accueil', cle: 'accueil', roles: ['admin', 'ventes', 'achats', 'tresorerie'] },
-  { page: 'caisse', cle: 'caisse_pos', roles: ['admin', 'ventes', 'caissier'], module: 'caisse' },
-  { page: 'ventes', cle: 'ventes', roles: ['admin', 'ventes', 'caissier'], module: 'ventes' },
-  { page: 'achats', cle: 'achats', roles: ['admin', 'achats', 'stock'], module: 'achats' },
-  { page: 'clients', cle: 'clients', roles: ['admin', 'ventes', 'tresorerie', 'caissier'], module: 'ventes' },
-  { page: 'fournisseurs', cle: 'fournisseurs', roles: ['admin', 'achats', 'tresorerie'], module: 'achats' },
-  { page: 'autres', cle: 'autres_tiers', roles: ['admin', 'ventes'] },
-  { page: 'articles', cle: 'articles', roles: ['admin', 'ventes', 'achats', 'stock', 'caissier'] },
-  { page: 'stock', cle: 'stock', roles: ['admin', 'ventes', 'stock'], module: 'stock' },
-  { page: 'tresorerie', cle: 'tresorerie', roles: ['admin', 'ventes', 'tresorerie'], module: 'tresorerie' },
-  { page: 'rapports', cle: 'rapports', roles: ['admin', 'ventes', 'achats', 'stock'] },
-  { page: 'parametres', cle: 'parametres', roles: ['admin', 'ventes', 'caissier', 'achats', 'tresorerie', 'stock'] },
+// Accès de l'utilisateur connecté (menus par profil, réglables utilisateur par utilisateur : Paramètres → Utilisateurs).
+type Acces = { admin: boolean; modules: Record<string, 'aucun' | 'lecture' | 'complet'>; droits: Record<string, boolean> };
+const a = (x: Acces, m: string) => !!x.modules[m] && x.modules[m] !== 'aucun';
+// Chaque entrée : module à activer (éditions Jana / Bayan) et règle d'accès du profil.
+const MENU: { page: Page; cle: string; ok: (x: Acces) => boolean; module?: string }[] = [
+  { page: 'accueil', cle: 'accueil', ok: (x) => a(x, 'tableau') && !!x.droits.voir_ca },
+  { page: 'caisse', cle: 'caisse_pos', ok: (x) => a(x, 'caisse'), module: 'caisse' },
+  { page: 'ventes', cle: 'ventes', ok: (x) => a(x, 'ventes'), module: 'ventes' },
+  { page: 'achats', cle: 'achats', ok: (x) => a(x, 'achats'), module: 'achats' },
+  { page: 'clients', cle: 'clients', ok: (x) => a(x, 'tiers'), module: 'ventes' },
+  { page: 'fournisseurs', cle: 'fournisseurs', ok: (x) => a(x, 'tiers') && (a(x, 'achats') || a(x, 'tresorerie')), module: 'achats' },
+  { page: 'autres', cle: 'autres_tiers', ok: (x) => a(x, 'autres_tiers') },
+  { page: 'articles', cle: 'articles', ok: (x) => a(x, 'articles') },
+  { page: 'stock', cle: 'stock', ok: (x) => a(x, 'stock'), module: 'stock' },
+  { page: 'tresorerie', cle: 'tresorerie', ok: (x) => a(x, 'tresorerie'), module: 'tresorerie' },
+  { page: 'rapports', cle: 'rapports', ok: (x) => a(x, 'rapports') },
+  { page: 'parametres', cle: 'parametres', ok: () => true },
 ];
 
 function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () => void; theme: string; setTheme: (t: string) => void }) {
@@ -120,9 +132,18 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
   const [droits, setDroits] = useState<Record<string, boolean>>({});
   const chargerModules = useCallback(() => { appel<{ actifs: string[] }>('modules_lire').then((m) => setModules(m.actifs)).catch(() => undefined); }, []);
   useEffect(() => { chargerModules(); appel<Record<string, boolean>>('mes_droits').then(setDroits).catch(() => undefined); }, [chargerModules]);
-  const menu = MENU.filter((m) => m.roles.includes(user.role) && (!m.module || modules.includes(m.module)));
-  const depart: Page = user.role === 'caissier' ? 'caisse' : user.role === 'stock' ? 'stock' : 'accueil';
-  const [page, setPage] = useState<Page>(depart);
+  const [acces, setAcces] = useState<Acces | null>(null);
+  useEffect(() => { appel<Acces>('mon_acces').then(setAcces).catch(() => undefined); }, [user.id]);
+  const menu = acces ? MENU.filter((m) => m.ok(acces) && (!m.module || modules.includes(m.module))) : [];
+  const [page, setPage] = useState<Page>('accueil');
+  const [choisi, setChoisi] = useState(false);
+  useEffect(() => {   // page de départ : le tableau de bord s'il est permis, sinon le premier menu du profil
+    if (choisi || !acces || !modules.length) return;
+    setChoisi(true);
+    const premier = user.role === 'caissier' && menu.some((m) => m.page === 'caisse') ? 'caisse' : (menu[0]?.page ?? 'parametres');
+    setPage(menu.some((m) => m.page === 'accueil') ? 'accueil' : premier);
+  }, [acces, modules, choisi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [cmdFourn, setCmdFourn] = useState<number | null>(null);   // « Nouvelle commande » lancée depuis un fournisseur
   return (
     <AppCtx.Provider value={{ modules, droits }}>
       <div className="appli">
@@ -138,9 +159,9 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
           {page === 'accueil' && <Accueil />}
           {page === 'caisse' && <Caisse role={user.role} />}
           {page === 'ventes' && <Documents domaine="V" />}
-          {page === 'achats' && <Documents domaine="A" />}
+          {page === 'achats' && <Documents domaine="A" commande={cmdFourn} onCommandeOuverte={() => setCmdFourn(null)} />}
           {page === 'clients' && <Tiers genre="C" />}
-          {page === 'fournisseurs' && <Tiers genre="F" />}
+          {page === 'fournisseurs' && <Tiers genre="F" onCommander={(id) => { setCmdFourn(id); setPage('achats'); }} />}
           {page === 'autres' && <Tiers genre="X" />}
           {page === 'articles' && <Articles />}
           {page === 'stock' && <Stock />}

@@ -32,6 +32,8 @@ final class Admin
             case $route === 'licences/revoquer' && $methode === 'POST': Db::exec('UPDATE licences SET revoquee = ? WHERE id = ?', [empty($d['revoquee']) ? 0 : 1, (int) ($d['id'] ?? 0)]); return Service::json(['ok' => true]);
             case $route === 'licences/liberer-pc' && $methode === 'POST': Db::exec('UPDATE licences SET machine = NULL WHERE id = ?', [(int) ($d['id'] ?? 0)]); return Service::json(['ok' => true]);
             case $route === 'licences/prolonger' && $methode === 'POST': return self::prolonger($d);
+            case $route === 'sauvegarde/telecharger' && $methode === 'GET': return self::telechargerSauvegarde((int) ($q['licence'] ?? 0));
+            case $route === 'sauvegarde/cle' && $methode === 'GET': return self::cleSauvegarde((int) ($q['licence'] ?? 0));
             case $route === 'activations' && $methode === 'GET': return Service::json(Db::tout('SELECT * FROM activations WHERE licence_id = ? ORDER BY derniere DESC', [(int) ($q['licence_id'] ?? 0)]));
             case $route === 'fictif' && $methode === 'POST': return self::fictif();
             case $route === 'versions' && $methode === 'GET': return Service::json(Db::tout('SELECT id, version, canal, notes, sha256, taille, actif, publie_le FROM versions ORDER BY id DESC'));
@@ -89,9 +91,27 @@ final class Admin
         Db::exec('UPDATE clients SET mdp_hash = ? WHERE id = ?', [password_hash((string) $d['mdp'], PASSWORD_DEFAULT), (int) ($d['id'] ?? 0)]);
         return Service::json(['ok' => true]);
     }
+    /** Copie chiffrée de la licence (assistance : le client peut aussi la télécharger lui-même, déchiffrée, depuis Jana). */
+    private static function telechargerSauvegarde(int $id): array
+    {
+        $x = Db::un('SELECT nom FROM sauvegardes WHERE licence_id = ? ORDER BY id DESC', [$id]);
+        $f = $x ? Config::stockage() . '/sauvegardes/' . $id . '/' . basename($x['nom']) : '';
+        if (!$x || !is_file($f)) throw new ErreurService('Aucune sauvegarde pour cette licence', 404);
+        return [200, ['Content-Type' => 'application/octet-stream', 'Content-Length' => (string) filesize($f), 'Content-Disposition' => 'attachment; filename="' . basename($x['nom']) . '"'], ['fichier' => $f]];
+    }
+    /** Clé de chiffrement de la licence, pour l'assistance (outils/dechiffrer-sauvegarde.mjs). Jamais affichée dans les listes. */
+    private static function cleSauvegarde(int $id): array
+    {
+        $l = Db::un('SELECT cle_sauvegarde FROM licences WHERE id = ?', [$id]);
+        if (!$l) throw new ErreurService('Licence introuvable', 404);
+        return Service::json(['cle' => $l['cle_sauvegarde'] ?: null]);
+    }
+
     private static function licences(): array
     {
-        return Db::tout('SELECT l.*, c.nom AS client, c.identifiant, (SELECT MAX(derniere) FROM activations a WHERE a.licence_id = l.id) AS derniere_verif, (SELECT COALESCE(SUM(taille),0) FROM sauvegardes s WHERE s.licence_id = l.id) AS utilise FROM licences l JOIN clients c ON c.id = l.client_id ORDER BY l.id DESC');
+        $rows = Db::tout('SELECT l.*, c.nom AS client, c.identifiant, (SELECT MAX(derniere) FROM activations a WHERE a.licence_id = l.id) AS derniere_verif, (SELECT COALESCE(SUM(taille),0) FROM sauvegardes s WHERE s.licence_id = l.id) AS utilise, (SELECT MAX(quand) FROM sauvegardes s2 WHERE s2.licence_id = l.id) AS derniere_sauvegarde FROM licences l JOIN clients c ON c.id = l.client_id ORDER BY l.id DESC');
+        foreach ($rows as &$r) unset($r['cle_sauvegarde']);        // la clé de chiffrement ne circule jamais dans les listes
+        return $rows;
     }
     /** Nouvelle licence pour un client : d'après une offre (places, espace, durée), avec réglages possibles. */
     private static function licence(array $d): array

@@ -6,7 +6,7 @@ const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const plusJours = (date, n) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const ecartJours = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
-export const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures', 'reception_excedent', 'reception_hors_commande', 'prix_achat_ecart', 'facture_ecart', 'antidater'];
+export const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures', 'reception_excedent', 'reception_hors_commande', 'prix_achat_ecart', 'facture_ecart', 'antidater', 'voir_prix_achat', 'voir_ca', 'voir_finances'];
 export const MODULES = ['ventes', 'achats', 'caisse', 'stock', 'tresorerie', 'fidelite', 'promotions', 'balance', 'echeancier', 'marges', 'lots', 'series', 'kits', 'import', 'compta', 'etiquettes', 'reseau'];
 
 export function creerControle(db, api, o) {
@@ -22,12 +22,12 @@ export function creerControle(db, api, o) {
     return d in s ? !!s[d] : droitParRole(u, d);
   };
   /** Droit de l'utilisateur, ou à défaut celui d'un superviseur qui saisit son identifiant et son mot de passe. */
-  ext.permis = (u, d, superviseur) => {
-    if (ext.droit(u, d)) return true;
+  ext.superviseurValide = (superviseur, d) => {
     if (!superviseur?.login) return false;
     const s = un('SELECT * FROM users WHERE login = ? AND actif = 1', String(superviseur.login));
     return !!s && verifMdp(superviseur.mdp, s.mdp) && ext.droit({ id: s.id, role: s.role }, d);
   };
+  ext.permis = (u, d, superviseur) => ext.droit(u, d) || ext.superviseurValide(superviseur, d);
 
   // ---------- Clôtures ----------
   const periodeFermee = (domaine, date) => !!un('SELECT 1 AS x FROM clotures WHERE annee = ? AND mois = ? AND domaine = ? AND ferme = 1', Number(date.slice(0, 4)), Number(date.slice(5, 7)), domaine);

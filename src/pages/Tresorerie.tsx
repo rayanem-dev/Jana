@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { appel } from '../api';
-import { useT } from '../i18n';
-import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, useCharge } from '../ui';
+import { useLangue, useT } from '../i18n';
+import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomL, useCharge } from '../ui';
 import type { Tiers } from './Tiers';
 
-type Compte = { id: number; nom_fr: string; type: string; solde: number; solde_initial: number };
+type Compte = { id: number; nom_fr: string; nom_ar?: string; type: string; solde: number; solde_initial: number };
 type Reg = { id?: number; date: string; tiers_id: number | null; compte_id: number; sens: 'E' | 'S'; mode: string; montant: number; num_piece?: string; libelle?: string; tiers_nom?: string; compte_nom?: string; affecte?: number; documents?: { document_id: number; montant: number }[] };
 type Impaye = { id: number; ref: string; date: string; type: string; net_a_payer: number; reste: number };
 
 export default function Tresorerie() {
   const t = useT();
+  const { langue } = useLangue();
   const [comptes, rechC] = useCharge<Compte[]>(() => appel('comptes_liste'), [], []);
   const [compteId, setCompteId] = useState<number | ''>('');
   const [liste, recharger, err] = useCharge<Reg[]>(() => appel('reglements_liste', compteId ? { compte_id: compteId } : {}), [compteId], []);
@@ -30,7 +31,7 @@ export default function Tresorerie() {
       </div>
       <div className="cartes">
         {comptes.map((c) => <div className="carte" key={c.id} onClick={() => setCompteId(compteId === c.id ? '' : c.id)} style={{ cursor: 'pointer', outline: compteId === c.id ? '2px solid var(--accent)' : undefined }}>
-          <div className="lib">{c.type === 'B' ? t('banque') : t('caisse')} — {c.nom_fr}</div><div className="val">{fmt(c.solde)}</div></div>)}
+          <div className="lib">{c.type === 'B' ? t('banque') : t('caisse')} — {nomL(c, langue)}</div><div className="val">{fmt(c.solde)}</div></div>)}
         <div className="carte"><div className="lib">{t('total_ht').replace(' HT', '')}</div><div className="val">{fmt(total)}</div></div>
       </div>
       <Erreur texte={err} />

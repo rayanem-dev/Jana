@@ -38,7 +38,7 @@ export function totaux(d: Pick<Doc, 'lignes' | 'remise_pct' | 'timbre_actif'>, e
 
 const seriesTexte = (v?: string | null) => { if (!v) return ''; try { const a = JSON.parse(v); return Array.isArray(a) ? a.join('\n') : v; } catch { return v; } };
 
-export default function Documents({ domaine }: { domaine: Dom }) {
+export default function Documents({ domaine, commande, onCommandeOuverte }: { domaine: Dom; commande?: number | null; onCommandeOuverte?: () => void }) {
   const t = useT();
   const { langue } = useLangue();
   const [type, setType] = useState(TYPES[domaine][domaine === 'V' ? 3 : 2]);
@@ -48,6 +48,11 @@ export default function Documents({ domaine }: { domaine: Dom }) {
   useEffect(() => { setType(TYPES[domaine][domaine === 'V' ? 3 : 2]); }, [domaine]);
   const [liste, recharger, err] = useCharge<Ligne[]>(() => appel('documents_liste', { domaine, type, recherche: rech, du, au }), [domaine, type, rech, du, au], []);
   const [ouvert, setOuvert] = useState<Doc | null>(null);
+
+  useEffect(() => {   // depuis la fiche d'un fournisseur : commande neuve déjà rattachée à lui
+    if (!commande || domaine !== 'A') return;
+    setType('CA'); setOuvert({ domaine: 'A', type: 'CA', date: aujourdhui(), tiers_id: commande, depot_id: 1, remise_pct: 0, timbre_actif: 0, lignes: [] }); onCommandeOuverte?.();
+  }, [commande]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nouveau = (): Doc => ({ domaine, type, date: aujourdhui(), tiers_id: '', depot_id: 1, remise_pct: 0, timbre_actif: 0, lignes: [] });
   const ouvrir = async (id: number) => setOuvert(await appel('documents_lire', { id }));
@@ -97,6 +102,7 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
       if (r.lignes.length) { setD((x) => ({ ...x, tiers_id: id, lignes: r.lignes.map((l) => ({ article_id: l.article_id, designation: l.designation, qte: l.qte, prix_ht: l.prix_ht, remise_pct: 0, tva_taux: l.tva_taux })) })); setPropose(r.lignes.length); } else setPropose(0);
     } catch (x) { setE(msg(x)); }
   };
+  useEffect(() => { if (d.domaine === 'A' && d.type === 'CA' && !d.id && d.tiers_id && d.lignes.length === 0) void choisirTiers(Number(d.tiers_id)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ligneVide: L = { article_id: 0, qte: 1, prix_ht: 0, remise_pct: 0, tva_taux: 0 };
   const cible = tiers.find((x) => x.id === d.tiers_id);
   const tot = useMemo(() => totaux(d, !!cible?.exonere_tva, p), [d, cible, p]);

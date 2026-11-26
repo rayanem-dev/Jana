@@ -7,14 +7,12 @@ import ReseauPostes from './Reseau';
 import Sauvegarde from './Sauvegarde';
 import MaterielPage from './Materiel';
 import LicencePage from './Licence';
+import { Profils, Utilisateurs } from './Acces';
 import Journal from './Journal';
 import MisesAJour from './MisesAJour';
 
-type U = { id?: number; login: string; nom?: string; role: string; actif: number; mdp?: string };
 type Cloture = { annee: number; mois: number; domaine: string };
 type Mods = { actifs: string[]; tous: string[] };
-const ROLES = ['admin', 'ventes', 'caissier', 'achats', 'tresorerie', 'stock'];
-const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures', 'reception_excedent', 'reception_hors_commande', 'prix_achat_ecart', 'facture_ecart', 'antidater'];
 
 export default function Parametres({ theme, setTheme, role, onModules }: { theme: string; setTheme: (t: string) => void; role: string; onModules: () => void }) {
   const t = useT();
@@ -32,7 +30,7 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
   const sauverParams = async () => { try { await appel('parametres_ecrire', p); setE(''); info('✓'); } catch (x) { setE(msg(x)); } };
   const changerMdp = async () => { try { await appel('users_changer_mdp', mdp); setMdp({ ancien: '', nouveau: '' }); setE(''); info('✓'); } catch (x) { setE(msg(x)); } };
 
-  const onglets = [{ cle: 'general', titre: t('onglet_general') }, ...(admin ? [{ cle: 'societe', titre: t('societe') }, { cle: 'calculs', titre: t('marges_defaut') }, { cle: 'caisse', titre: t('caisse_pos') }, { cle: 'utilisateurs', titre: t('utilisateurs') }, { cle: 'clotures', titre: t('clotures') }, { cle: 'modules', titre: t('modules') }, { cle: 'reseau', titre: t('reseau') }, { cle: 'licence', titre: t('onglet_licence') }, { cle: 'journal', titre: t('ja_titre') }, ...(estBureau() ? [{ cle: 'maj', titre: t('mj_titre') }] : []), ...(estBureau() ? [{ cle: 'materiel', titre: t('onglet_materiel') }, { cle: 'sauvegarde', titre: t('onglet_sauvegarde') }] : [])] : [])];
+  const onglets = [{ cle: 'general', titre: t('onglet_general') }, ...(admin ? [{ cle: 'societe', titre: t('societe') }, { cle: 'calculs', titre: t('marges_defaut') }, { cle: 'caisse', titre: t('caisse_pos') }, { cle: 'utilisateurs', titre: t('utilisateurs') }, { cle: 'profils', titre: t('profils_onglet') }, { cle: 'clotures', titre: t('clotures') }, { cle: 'modules', titre: t('modules') }, { cle: 'reseau', titre: t('reseau') }, { cle: 'licence', titre: t('onglet_licence') }, { cle: 'journal', titre: t('ja_titre') }, ...(estBureau() ? [{ cle: 'maj', titre: t('mj_titre') }] : []), ...(estBureau() ? [{ cle: 'materiel', titre: t('onglet_materiel') }, { cle: 'sauvegarde', titre: t('onglet_sauvegarde') }] : [])] : [])];
   const barreSauver = <div className="pied" style={{ marginTop: 10 }}><button className="primaire" onClick={sauverParams}>{t('enregistrer')}</button></div>;
 
   return (
@@ -99,6 +97,7 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
         </div>
       )}
       {admin && onglet === 'utilisateurs' && <Utilisateurs />}
+      {admin && onglet === 'profils' && <Profils />}
       {admin && onglet === 'clotures' && <Clotures />}
       {admin && onglet === 'modules' && <Modules onChange={onModules} />}
       {admin && onglet === 'reseau' && <ReseauPostes />}
@@ -107,52 +106,6 @@ export default function Parametres({ theme, setTheme, role, onModules }: { theme
       {admin && onglet === 'licence' && <LicencePage />}
       {admin && onglet === 'journal' && <Journal />}
       {admin && onglet === 'maj' && <MisesAJour />}
-    </>
-  );
-}
-
-function Utilisateurs() {
-  const t = useT();
-  const [users, rech] = useCharge<(U & { id: number })[]>(() => appel('users_liste'), [], []);
-  const [edit, setEdit] = useState<U | null>(null);
-  const [droits, setDroits] = useState<Record<string, boolean>>({});
-  const [e, setE] = useState('');
-  const ouvrir = async (u: U) => {
-    setEdit({ ...u, mdp: '' }); setE('');
-    if (u.id) { const d = await appel<{ droits: Record<string, boolean> }>('droits_utilisateur', { id: u.id }); setDroits(d.droits); } else setDroits({});
-  };
-  const sauver = async () => {
-    try {
-      const id = await appel<number>('users_enregistrer', edit);
-      if (edit!.role !== 'admin') await appel('droits_ecrire', { id: edit!.id ?? id, droits });
-      setEdit(null); rech();
-    } catch (x) { setE(msg(x)); }
-  };
-  return (
-    <>
-      <div className="entete"><div className="fin"><button className="primaire" onClick={() => ouvrir({ login: '', role: 'ventes', actif: 1 })}>+ {t('nouveau')}</button></div></div>
-      <Table<U & { id: number }> lignes={users} onClick={ouvrir} cols={[
-        { titre: t('login'), rendu: (u) => u.login }, { titre: t('nom'), rendu: (u) => u.nom ?? '' }, { titre: t('profil'), rendu: (u) => u.role }, { titre: t('actif'), rendu: (u) => (u.actif ? '✓' : '') },
-      ]} />
-      {edit && (
-        <Modal large titre={t('utilisateurs')} onClose={() => setEdit(null)}>
-          <Erreur texte={e} />
-          <div className="grille">
-            <Champ label={t('login')}><input value={edit.login} onChange={(ev) => setEdit({ ...edit, login: ev.target.value })} /></Champ>
-            <Champ label={t('nom')}><input value={edit.nom ?? ''} onChange={(ev) => setEdit({ ...edit, nom: ev.target.value })} /></Champ>
-            <Champ label={t('profil')}><select value={edit.role} onChange={(ev) => setEdit({ ...edit, role: ev.target.value })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></Champ>
-            <Champ label={t('mdp')}><input type="password" autoComplete="new-password" value={edit.mdp ?? ''} onChange={(ev) => setEdit({ ...edit, mdp: ev.target.value })} placeholder={edit.id ? '••••' : ''} /></Champ>
-            <Case label={t('actif')} valeur={edit.actif} onChange={(v) => setEdit({ ...edit, actif: v })} />
-          </div>
-          {edit.role !== 'admin' && (
-            <>
-              <h3>{t('droits')}</h3>
-              <div className="grille">{DROITS.map((d) => <Case key={d} label={t(`d_${d}`)} valeur={droits[d]} onChange={(v) => setDroits({ ...droits, [d]: !!v })} />)}</div>
-            </>
-          )}
-          <div className="pied"><button onClick={() => setEdit(null)}>{t('annuler')}</button><button className="primaire" onClick={sauver}>{t('enregistrer')}</button></div>
-        </Modal>
-      )}
     </>
   );
 }

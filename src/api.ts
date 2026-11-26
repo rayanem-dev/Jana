@@ -58,7 +58,7 @@ declare global {
         config: (c: Partial<EtatMaj['config']>) => Promise<EtatMaj & { erreur?: string }>;
       };
       essai: () => Promise<{ essai: boolean; fin: number; duree: number; licence_demo?: boolean }>;
-      licence: { compte: (o: { identifiant: string; mdp: string }) => Promise<{ ok?: boolean; demo?: boolean; test?: boolean; erreur?: string; etat?: string; places?: number; expire?: string; client?: string }>; quitterDemo: () => Promise<{ ok?: boolean; erreur?: string }>; activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
+      licence: { etat: () => Promise<{ etat: string; protegee: boolean }>; compte: (o: { identifiant: string; mdp: string }) => Promise<{ ok?: boolean; demo?: boolean; test?: boolean; erreur?: string; etat?: string; places?: number; expire?: string; client?: string }>; quitterDemo: () => Promise<{ ok?: boolean; erreur?: string }>; activer: (code: string) => Promise<{ ok?: Licence; erreur?: string }>; verifier: () => Promise<{ ok?: Licence; erreur?: string }>; machine: () => Promise<{ machine: string; protegee: boolean }> };
       materiel: {
         lire: () => Promise<Materiel>; ecrire: (m: Partial<Materiel>) => Promise<Materiel & { erreur?: string }>;
         imprimantes: () => Promise<{ nom: string; affiche: string; defaut: boolean }[]>;
@@ -72,6 +72,8 @@ declare global {
         etatInternet: () => Promise<{ ok?: { quota_mo: number; utilise_mo: number; copies_max: number; taille_max_mo: number }; erreur?: string }>;
         listeDistante: (source: 'ftp' | 'internet') => Promise<{ ok?: { nom: string; taille: number; date: string | null }[]; erreur?: string }>;
         restaurerDistante: (o: { source: 'ftp' | 'internet'; nom: string; phrase?: string }) => Promise<{ ok?: boolean; erreur?: string }>;
+        supprimer: (f: string, extra?: boolean) => Promise<EtatSauv & { erreur?: string }>; internetTelecharger: () => Promise<{ ok?: boolean; fichier?: string; erreur?: string }>;
+        internetDepart: () => Promise<{ ok: { quand: string; taille: number } | null }>; restaurerDepart: () => Promise<{ ok?: boolean; erreur?: string }>;
       };
       reseau: { etat: () => Promise<Reseau>; postes: () => Promise<Poste[]>; demarrer: (port?: number) => Promise<Reseau>; arreter: () => Promise<Reseau> };
     };

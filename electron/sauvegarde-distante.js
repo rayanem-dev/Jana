@@ -41,6 +41,12 @@ async function web(cfg, chemin, opts = {}) {
 /** { quota_mo, utilise_mo, copies_max, taille_max_mo } — ce que le pack du client permet de sauvegarder. */
 export const etatInternet = async (cfg) => (await web(cfg, 'etat')).json();
 export const listerInternet = async (cfg) => (await web(cfg, 'liste')).json();
+/** Clé de chiffrement de la licence, fournie par le service : le client n'a aucune phrase à saisir ni à retenir. */
+export async function cleInternet(cfg) {
+  const d = await (await web(cfg, 'cle')).json();
+  if (!d.cle) throw new Error('Clé de sauvegarde indisponible');
+  return d.cle;
+}
 export async function envoyerInternet(cfg, fichier, nom) {
   if (!nomValide(nom)) throw new Error('Nom de fichier invalide');
   const etat = await etatInternet(cfg);

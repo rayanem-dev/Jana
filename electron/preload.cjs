@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('gc', {
   testerServeur: (url) => ipcRenderer.invoke('tester_serveur', url),
   horsLigne: { etat: () => ipcRenderer.invoke('hors_ligne_etat'), acquitter: () => ipcRenderer.invoke('hors_ligne_acquitter') },
   essai: () => ipcRenderer.invoke('essai_etat'),
-  licence: { compte: (o) => ipcRenderer.invoke('licence_compte', o), quitterDemo: () => ipcRenderer.invoke('demo_quitter'), activer: (code) => ipcRenderer.invoke('licence_activer', code), verifier: () => ipcRenderer.invoke('licence_verifier'), machine: () => ipcRenderer.invoke('licence_machine') },
+  licence: { etat: () => ipcRenderer.invoke('licence_etat_ouverte'), compte: (o) => ipcRenderer.invoke('licence_compte', o), quitterDemo: () => ipcRenderer.invoke('demo_quitter'), activer: (code) => ipcRenderer.invoke('licence_activer', code), verifier: () => ipcRenderer.invoke('licence_verifier'), machine: () => ipcRenderer.invoke('licence_machine') },
   maj: {
     etat: () => ipcRenderer.invoke('maj_etat'), verifier: () => ipcRenderer.invoke('maj_verifier'), telecharger: () => ipcRenderer.invoke('maj_telecharger'),
     planifier: (o) => ipcRenderer.invoke('maj_planifier', o), appliquer: () => ipcRenderer.invoke('maj_appliquer'), config: (c) => ipcRenderer.invoke('maj_config', c),
@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld('gc', {
     etatInternet: () => ipcRenderer.invoke('sauvegarde_internet_etat'),
     listeDistante: (source) => ipcRenderer.invoke('sauvegarde_distante_liste', source),
     restaurerDistante: (o) => ipcRenderer.invoke('sauvegarde_distante_restaurer', o),
+    supprimer: (fichier, extra) => ipcRenderer.invoke('sauvegarde_supprimer', { fichier, extra }),
+    internetTelecharger: () => ipcRenderer.invoke('sauvegarde_internet_telecharger'),
+    internetDepart: () => ipcRenderer.invoke('sauvegarde_internet_depart'),
+    restaurerDepart: () => ipcRenderer.invoke('sauvegarde_restaurer_depart'),
   },
   reseau: {
     etat: () => ipcRenderer.invoke('reseau_etat'),

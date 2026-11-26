@@ -2,6 +2,7 @@
 const jourMoins = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
 
 const FAMILLES = ['Épicerie', 'Boissons', 'Produits laitiers', 'Fruits et légumes', 'Hygiène', 'Boulangerie'];
+const FAMILLES_AR = ['بقالة', 'مشروبات', 'منتجات الألبان', 'فواكه وخضر', 'نظافة', 'مخبزة'];
 // [code, désignation FR, désignation AR, famille, TVA %, achat, vente]
 const ARTICLES = [
   ['EP001', 'Semoule fine 1 kg', 'سميد رفيع 1 كغ', 0, 9, 70, 95], ['EP002', 'Pâtes spaghetti 500 g', 'معكرونة 500 غ', 0, 9, 55, 75],
@@ -33,7 +34,7 @@ export function amorcerDemo(api, db) {
   api.users_enregistrer({ login: 'demo', mdp: 'demo', nom: 'Démonstration', role: 'admin' }, { role: 'admin', login: 'x' });
   api.parametres_ecrire({ societe_nom: 'Supérette Démo', societe_adresse: '12 rue de la Liberté, Alger', societe_tel: '0550 00 00 00', ticket_pied: 'Merci de votre visite — شكرا لزيارتكم' }, { role: 'admin' });
   const tva = Object.fromEntries(db.prepare('SELECT id, taux FROM tva').all().map((x) => [x.taux, x.id]));
-  const fam = FAMILLES.map((n) => api.familles_enregistrer({ nom_fr: n }, admin).id);
+  const fam = FAMILLES.map((n, i) => api.familles_enregistrer({ nom_fr: n, nom_ar: FAMILLES_AR[i] }, admin).id);
   const arts = ARTICLES.map((a, i) => api.articles_enregistrer({ code: a[0], code_barre: `61300${String(i + 1).padStart(7, '0')}`, designation_fr: a[1], designation_ar: a[2], famille_id: fam[a[3]], tva_id: tva[a[4]], prix_achat: a[5], prix_vente: a[6], seuil_alerte: 10 }, admin));
   const clients = CLIENTS.map((c, i) => api.tiers_enregistrer({ code: `C${i + 1}`, type: 'C', nom_fr: c[0], nom_ar: c[1], solde_max: 200000 }, admin));
   const fourns = FOURNISSEURS.map((c, i) => api.tiers_enregistrer({ code: `F${i + 1}`, type: 'F', nom_fr: c[0], nom_ar: c[1] }, admin));

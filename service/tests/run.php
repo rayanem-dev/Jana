@@ -73,6 +73,17 @@ verifier('le pack dit ce qui est permis', $etat['copies_max'] === 30 && $etat['t
 verifier('dépôt d\'une copie', appel('POST', '/sauvegarde/depot', ['nom' => 'jana-2026-11-26.jbk'], $H, str_repeat('A', 5000))['code'] === 200);
 verifier('nom invalide (traversée de dossier) refusé', appel('POST', '/sauvegarde/depot', ['nom' => '../evil.jbk'], $H, 'x')['code'] === 400);
 verifier('liste', count(appel('GET', '/sauvegarde/liste', [], $H)['corps']) === 1);
+$cle1 = appel('GET', '/sauvegarde/cle', [], $H);
+verifier('clé de chiffrement générée pour la licence (43 caractères), jamais à saisir', $cle1['code'] === 200 && strlen($cle1['corps']['cle']) === 43);
+verifier('la clé est stable : même clé à chaque demande', appel('GET', '/sauvegarde/cle', [], $H)['corps']['cle'] === $cle1['corps']['cle']);
+verifier('sans licence : pas de clé', appel('GET', '/sauvegarde/cle', [], ['Authorization' => 'Bearer n.importe'])['code'] === 401);
+verifier('une seconde copie remplace la première (une seule copie en ligne)', appel('POST', '/sauvegarde/depot', ['nom' => 'jana-2026-11-27.jbk'], $H, str_repeat('C', 4000))['code'] === 200
+    && count(appel('GET', '/sauvegarde/liste', [], $H)['corps']) === 1 && appel('GET', '/sauvegarde/liste', [], $H)['corps'][0]['nom'] === 'jana-2026-11-27.jbk' && appel('GET', '/sauvegarde/telecharger', ['nom' => 'jana-2026-11-26.jbk'], $H)['code'] === 404);
+$ladm = appel('GET', '/admin/licences', [], $A)['corps'];
+verifier('l\'administration voit la date de la copie, jamais la clé dans la liste', !empty($ladm[0]['derniere_sauvegarde']) && !array_key_exists('cle_sauvegarde', $ladm[0]));
+verifier('l\'administration peut télécharger la copie chiffrée', appel('GET', '/admin/sauvegarde/telecharger', ['licence' => $lic['corps']['id']], $A)['code'] === 200);
+verifier('et retrouver la clé pour l\'assistance', appel('GET', '/admin/sauvegarde/cle', ['licence' => $lic['corps']['id']], $A)['corps']['cle'] === $cle1['corps']['cle']);
+appel('POST', '/sauvegarde/depot', ['nom' => 'jana-2026-11-26.jbk'], $H, str_repeat('A', 5000));   // retour à l'état attendu par les contrôles suivants
 $t = appel('GET', '/sauvegarde/telecharger', ['nom' => 'jana-2026-11-26.jbk'], $H);
 verifier('téléchargement', $t['code'] === 200 && filesize($t['corps']['fichier']) === 5000);
 Db::exec('UPDATE licences SET taille_max_mo = 1 WHERE id = ?', [$lic['corps']['id']]);

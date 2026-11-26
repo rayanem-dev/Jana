@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
 import ImportArticles from './ImportArticles';
-import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule, demander } from '../ui';
+import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, nomL, qfmt, useCharge, useDroit, useModule, demander } from '../ui';
 
 export type Article = { id?: number; code: string; designation_fr: string; [k: string]: any };
-type Famille = { id: number; nom_fr: string; parent_id: number | null; commission: number };
+type Famille = { id: number; nom_fr: string; nom_ar?: string; parent_id: number | null; commission: number };
 type Det = { codes_barres: { code: string; qte: number; libelle?: string }[]; colisages: { nom: string; qte: number }[]; fournisseurs: { tiers_id: number | ''; reference?: string; prix_achat: number; principal: number }[] };
 type Comp = { composant_id: number | ''; qte: number };
 
@@ -15,6 +15,7 @@ export default function Articles() {
   const t = useT();
   const { langue } = useLangue();
   const lots = useModule('lots'); const series = useModule('series'); const kits = useModule('kits'); const imp = useModule('import');
+  const voitAchat = useDroit('voir_prix_achat');   // prix d'achat et coût : réservés aux profils autorisés
   const [rech, setRech] = useState('');
   const [liste, recharger, err] = useCharge<Article[]>(() => appel('articles_liste', { recherche: rech }), [rech], []);
   const [importer, setImport] = useState(false);
@@ -59,7 +60,7 @@ export default function Articles() {
     if (!nom) return;
     if (cle === 'famille') { const f = await appel('familles_enregistrer', { nom_fr: nom }); rechF(); set('famille_id', f.id); } else { const m = await appel('marques_enregistrer', { nom }); rechM(); set('marque_id', m.id); }
   };
-  const nomFamille = (f: Famille) => { const p = familles.find((x) => x.id === f.parent_id); return p ? `${p.nom_fr} › ${f.nom_fr}` : f.nom_fr; };
+  const nomFamille = (f: Famille) => { const p = familles.find((x) => x.id === f.parent_id); return p ? `${nomL(p, langue)} › ${nomL(f, langue)}` : nomL(f, langue); };
   const onglets = [{ cle: 'general', titre: t('onglet_general') }, { cle: 'prix', titre: t('onglet_prix') }, { cle: 'stock', titre: t('onglet_stock') }, { cle: 'codes', titre: t('onglet_codes') }, { cle: 'avance', titre: t('onglet_avance') }];
 
   return (
@@ -72,7 +73,7 @@ export default function Articles() {
       <Erreur texte={err} />
       <Table<Article> lignes={liste} onClick={ouvrir} cols={[
         { titre: t('code'), rendu: (a) => a.code }, { titre: t('designation'), rendu: (a) => (langue === 'ar' && a.designation_ar ? a.designation_ar : a.designation_fr) }, { titre: t('famille'), rendu: (a) => a.famille ?? '' },
-        { titre: t('prix_achat'), num: true, rendu: (a) => fmt(a.cmp > 0 ? a.cmp : a.prix_achat) }, { titre: t('prix_vente'), num: true, rendu: (a) => fmt(a.prix_vente) },
+        ...(voitAchat ? [{ titre: t('prix_achat'), num: true, rendu: (a: Article) => fmt(a.cmp > 0 ? a.cmp : a.prix_achat) }] : []), { titre: t('prix_vente'), num: true, rendu: (a) => fmt(a.prix_vente) },
         { titre: t('qte_stock'), num: true, rendu: (a) => (a.suivi_stock ? <span className={a.stock <= (a.seuil_alerte || -1) ? 'neg' : ''}>{qfmt(a.stock)}</span> : '—') },
         { titre: t('statut'), rendu: (a) => <span className={`etiquette ${a.actif ? 'ok' : 'alerte'}`}>{a.actif ? t('actif') : t('bloque')}</span> },
       ]} />
@@ -103,9 +104,9 @@ export default function Articles() {
           {onglet === 'prix' && (
             <div className="grille">
               <Champ label={t('tva')}><select value={edit.tva_id ?? ''} onChange={(ev) => set('tva_id', ev.target.value ? Number(ev.target.value) : null)}><option value="" />{tvas.map((v) => <option key={v.id} value={v.id}>{v.libelle}</option>)}</select></Champ>
-              <Champ label={t('prix_achat')}>{nb('prix_achat')}</Champ>
+              {voitAchat && <><Champ label={t('prix_achat')}>{nb('prix_achat')}</Champ>
               <Champ label={t('cmp')}><input readOnly value={fmt(edit.cmp)} /></Champ>
-              <Champ label={t('dernier_achat')}><input readOnly value={fmt(edit.dernier_prix_achat)} /></Champ>
+              <Champ label={t('dernier_achat')}><input readOnly value={fmt(edit.dernier_prix_achat)} /></Champ></>}
               <Champ label={t('prix_detail')}>{nb('prix_vente')}</Champ><Champ label={t('prix_gros_ht')}>{nb('prix_vente_gros')}</Champ>
               <Champ label={t('prix_p3')}>{nb('prix_p3')}</Champ><Champ label={t('prix_p4')}>{nb('prix_p4')}</Champ>
               <Case label={t('prix_auto')} valeur={edit.prix_auto} onChange={(v) => set('prix_auto', v)} />
@@ -147,7 +148,7 @@ export default function Articles() {
                 <div className="grille" key={i} style={{ alignItems: 'end' }}>
                   <Champ label={t('fournisseur')}><select value={f.tiers_id} onChange={(ev) => setDet({ ...det, fournisseurs: det.fournisseurs.map((x, j) => (j === i ? { ...x, tiers_id: Number(ev.target.value) } : x)) })}><option value="" />{fournisseurs.map((x) => <option key={x.id} value={x.id}>{x.nom_fr}</option>)}</select></Champ>
                   <Champ label={t('reference')}><input value={f.reference ?? ''} onChange={(ev) => setDet({ ...det, fournisseurs: det.fournisseurs.map((x, j) => (j === i ? { ...x, reference: ev.target.value } : x)) })} /></Champ>
-                  <Champ label={t('prix_achat')}><input type="number" step="any" value={f.prix_achat} onChange={(ev) => setDet({ ...det, fournisseurs: det.fournisseurs.map((x, j) => (j === i ? { ...x, prix_achat: Number(ev.target.value) } : x)) })} /></Champ>
+                  {voitAchat && <Champ label={t('prix_achat')}><input type="number" step="any" value={f.prix_achat} onChange={(ev) => setDet({ ...det, fournisseurs: det.fournisseurs.map((x, j) => (j === i ? { ...x, prix_achat: Number(ev.target.value) } : x)) })} /></Champ>}
                   <Champ label={t('principal')}><input type="checkbox" checked={!!f.principal} onChange={(ev) => setDet({ ...det, fournisseurs: det.fournisseurs.map((x, j) => ({ ...x, principal: j === i && ev.target.checked ? 1 : 0 })) })} /></Champ>
                   <button onClick={() => setDet({ ...det, fournisseurs: det.fournisseurs.filter((_, j) => j !== i) })}>✕</button>
                 </div>

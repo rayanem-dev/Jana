@@ -137,6 +137,11 @@ final class Service
     {
         $l = self::licenceDuJeton($e);
         $nom = (string) ($q['nom'] ?? '');
+        // Clé de chiffrement propre à la licence : le client n'a rien à saisir ni à retenir ; elle suit son compte.
+        if ($action === 'cle') {
+            if (empty($l['cle_sauvegarde'])) { $k = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); Db::exec('UPDATE licences SET cle_sauvegarde = ? WHERE id = ? AND (cle_sauvegarde IS NULL OR cle_sauvegarde = ?)', [$k, $l['id'], '']); $l = Db::un('SELECT * FROM licences WHERE id = ?', [$l['id']]); }
+            return self::json(['cle' => $l['cle_sauvegarde']]);
+        }
         if ($action === 'etat') return self::json(['quota_mo' => (int) $l['quota_mo'], 'utilise_mo' => round(self::utilise($l) / 1048576, 1), 'copies_max' => (int) $l['copies_max'], 'taille_max_mo' => (int) $l['taille_max_mo']]);
         if ($action === 'liste') return self::json(array_map(fn ($x) => ['nom' => $x['nom'], 'taille' => (int) $x['taille'], 'quand' => $x['quand']], Db::tout('SELECT nom, taille, quand FROM sauvegardes WHERE licence_id = ? ORDER BY nom DESC', [$l['id']])));
         if (!self::nomValide($nom)) throw new ErreurService('Nom de fichier invalide', 400);
@@ -146,10 +151,13 @@ final class Service
             $t = strlen($corps);
             if ($t === 0) throw new ErreurService('Fichier vide', 400);
             if ($t > $l['taille_max_mo'] * 1048576) throw new ErreurService('Cette copie dépasse la taille permise par votre offre (' . $l['taille_max_mo'] . ' Mo)', 413);
-            $ancien = (int) (Db::un('SELECT taille FROM sauvegardes WHERE licence_id = ? AND nom = ?', [$l['id'], $nom])['taille'] ?? 0);
-            if (self::utilise($l) - $ancien + $t > $l['quota_mo'] * 1048576) throw new ErreurService('Espace de sauvegarde plein pour votre offre (' . $l['quota_mo'] . ' Mo)', 413);
-            file_put_contents($f, $corps, LOCK_EX);
-            Db::exec('DELETE FROM sauvegardes WHERE licence_id = ? AND nom = ?', [$l['id'], $nom]);
+            // Une seule copie en ligne par client : la nouvelle remplace l'ancienne (espace limité). On ne compte donc que la nouvelle.
+            if ($t > $l['quota_mo'] * 1048576) throw new ErreurService('Espace de sauvegarde plein pour votre offre (' . $l['quota_mo'] . ' Mo)', 413);
+            $tmp = $f . '.part';
+            file_put_contents($tmp, $corps, LOCK_EX);
+            foreach (Db::tout('SELECT nom FROM sauvegardes WHERE licence_id = ?', [$l['id']]) as $x) { $g = self::dossier($l) . '/' . basename($x['nom']); if ($g !== $f && is_file($g)) @unlink($g); }
+            rename($tmp, $f);
+            Db::exec('DELETE FROM sauvegardes WHERE licence_id = ?', [$l['id']]);
             Db::exec('INSERT INTO sauvegardes (licence_id, nom, taille, quand) VALUES (?,?,?,?)', [$l['id'], $nom, $t, self::maintenant()]);
             return self::json(['ok' => true]);
         }

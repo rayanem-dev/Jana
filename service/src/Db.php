@@ -23,6 +23,12 @@ final class Db
     public static function exec(string $sql, array $p = []): int { $s = self::pdo()->prepare($sql); $s->execute($p); return $s->rowCount(); }
     public static function insert(string $sql, array $p = []): int { self::exec($sql, $p); return (int) self::pdo()->lastInsertId(); }
 
+    public static function colonne(string $table, string $col): bool
+    {
+        if (self::sqlite()) { foreach (self::tout("PRAGMA table_info($table)") as $c) if ($c['name'] === $col) return true; return false; }
+        return (bool) self::un('SHOW COLUMNS FROM ' . $table . ' LIKE ?', [$col]);
+    }
+
     /** Crée les tables si elles n'existent pas (idempotent). */
     public static function migrer(): void
     {
@@ -31,7 +37,7 @@ final class Db
         $ddl = [
             "CREATE TABLE IF NOT EXISTS offres (id $pk, nom $txt NOT NULL, places INT NOT NULL DEFAULT 1, quota_mo INT NOT NULL DEFAULT 200, copies_max INT NOT NULL DEFAULT 30, taille_max_mo INT NOT NULL DEFAULT 50, duree_jours INT NOT NULL DEFAULT 365)",
             "CREATE TABLE IF NOT EXISTS clients (id $pk, identifiant $txt NOT NULL UNIQUE, mdp_hash $txt NOT NULL, nom $txt NOT NULL, email $txt NULL, tel $txt NULL, actif INT NOT NULL DEFAULT 1, cree_le $txt NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS licences (id $pk, client_id INT NOT NULL, offre_id INT NULL, places INT NOT NULL, quota_mo INT NOT NULL, copies_max INT NOT NULL, taille_max_mo INT NOT NULL, expire $txt NOT NULL, revoquee INT NOT NULL DEFAULT 0, machine $txt NULL, tolerance_j INT NOT NULL DEFAULT 7, canal $txt NOT NULL DEFAULT 'stable', fictive INT NOT NULL DEFAULT 0, cree_le $txt NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS licences (id $pk, client_id INT NOT NULL, offre_id INT NULL, places INT NOT NULL, quota_mo INT NOT NULL, copies_max INT NOT NULL, taille_max_mo INT NOT NULL, expire $txt NOT NULL, revoquee INT NOT NULL DEFAULT 0, machine $txt NULL, tolerance_j INT NOT NULL DEFAULT 7, canal $txt NOT NULL DEFAULT 'stable', fictive INT NOT NULL DEFAULT 0, cree_le $txt NOT NULL, cle_sauvegarde $txt NULL)",
             "CREATE TABLE IF NOT EXISTS activations (id $pk, licence_id INT NOT NULL, machine $txt NOT NULL, nom_pc $txt NULL, ip $txt NULL, version $txt NULL, postes INT NULL, premiere $txt NOT NULL, derniere $txt NOT NULL)",
             "CREATE TABLE IF NOT EXISTS sauvegardes (id $pk, licence_id INT NOT NULL, nom $txt NOT NULL, taille INT NOT NULL, quand $txt NOT NULL)",
             "CREATE TABLE IF NOT EXISTS versions (id $pk, version $txt NOT NULL, canal $txt NOT NULL DEFAULT 'stable', notes TEXT NULL, fichier $txt NOT NULL, sha256 $txt NOT NULL, taille INT NOT NULL, signature TEXT NOT NULL, actif INT NOT NULL DEFAULT 1, publie_le $txt NOT NULL)",
@@ -40,6 +46,8 @@ final class Db
             "CREATE TABLE IF NOT EXISTS sessions_admin (jeton $txt NOT NULL PRIMARY KEY, expire INT NOT NULL)",
         ];
         foreach ($ddl as $q) self::exec($q);
+        // Bases créées avant l'ajout de la clé de sauvegarde par licence : colonne ajoutée une seule fois.
+        if (!self::colonne('licences', 'cle_sauvegarde')) self::exec('ALTER TABLE licences ADD COLUMN cle_sauvegarde ' . $txt . ' NULL');
         if (!self::un('SELECT 1 AS x FROM offres LIMIT 1')) {
             foreach ([['Essentiel', 2, 200, 15, 30, 365], ['Standard', 5, 1000, 30, 100, 365], ['Pro', 10, 5000, 60, 300, 365]] as $o) {
                 self::exec('INSERT INTO offres (nom, places, quota_mo, copies_max, taille_max_mo, duree_jours) VALUES (?,?,?,?,?,?)', $o);

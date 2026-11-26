@@ -537,4 +537,21 @@ export const MIGRATIONS = [
   );
   INSERT OR IGNORE INTO parametres (cle, valeur) VALUES ('verificateur_prix', '1');
   `,
+  // 13 : profils personnalisables, accès par utilisateur (menus, plafonds, dépôts)
+  `
+  CREATE TABLE profils (
+    id INTEGER PRIMARY KEY,
+    nom TEXT NOT NULL UNIQUE,
+    nom_ar TEXT,
+    base_role TEXT NOT NULL DEFAULT 'ventes',   -- profil de base (comportements propres au poste : caisse, stock…)
+    modules TEXT,                               -- JSON : accès par menu ; absent = ceux du profil de base
+    droits TEXT,                                -- JSON : droits fins (true/false)
+    plafonds TEXT,                              -- JSON : remise_max, annulation_max, ecart_max
+    cree_le TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  ALTER TABLE users ADD COLUMN modules TEXT;
+  ALTER TABLE users ADD COLUMN plafonds TEXT;
+  ALTER TABLE users ADD COLUMN depots TEXT;      -- JSON : dépôts autorisés ; absent = tous
+  ALTER TABLE users ADD COLUMN profil_id INTEGER REFERENCES profils(id);
+  `,
 ];

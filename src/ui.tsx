@@ -106,3 +106,6 @@ export function demander(message: string, defaut = ''): Promise<string | null> {
     champ.focus(); champ.select();
   });
 }
+
+/** Nom d'une donnée (famille, dépôt, compte, tiers) dans la langue de l'interface ; retombe sur le français si l'arabe manque. */
+export const nomL = (x: { nom_fr?: string; nom_ar?: string | null } | null | undefined, langue: string) => (langue === 'ar' && x?.nom_ar ? x.nom_ar : x?.nom_fr ?? '');

@@ -8,13 +8,13 @@ Code dans `service/` (PHP 8 + libsodium, MySQL en production, SQLite pour les te
 - **Licence liée au 1er PC**, vérifiée une fois par jour ; révocation, prolongation, « Libérer le PC » (changement d'ordinateur).
 - **Client fictif « essai complet »** : un compte pour essayer toutes les fonctions (offre la plus grande, canal pilote).
 - **Mises à jour** : vous publiez l'installateur dans l'administration ; empreinte calculée et **signée** ; les magasins le reçoivent (canaux `stable` / `pilote`).
-- **Espace de sauvegarde** par client (quota, copies, taille max), copies **chiffrées par Jana avant envoi**.
+- **Sauvegarde Internet** : une seule copie par client (la nouvelle remplace l'ancienne), **chiffrée par Jana avant envoi** avec une clé propre à la licence que le service distribue (aucune phrase à saisir). Téléchargement par l'administration (copie chiffrée + clé pour l'assistance).
 - **Administration** : `https://jana.jawladev.com/admin` (tableau de bord, clients, licences, offres, versions, démonstration).
 
 ## Mise en ligne (ce que vous faites)
 1. Créer le sous-domaine `jana.jawladev.com` (HTTPS) et une base MySQL chez l'hébergeur (PHP 8 avec libsodium : `php -m | grep sodium`).
 2. Générer les clés, **sur votre PC** : `node outils/licence-cles.mjs`. Garder la clé **secrète** pour le secret GitHub ; la clé **publique** se colle dans `core/cle-publique.js` (ou se relit dans l'administration, onglet Tableau de bord).
-3. Dans GitHub → Settings → Secrets and variables → Actions, créer : `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`, `FTP_DIR`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `LICENCE_CLE_SECRETE`, `ADMIN_HASH` (empreinte du mot de passe admin : `php -r "echo password_hash('votre-mot-de-passe', PASSWORD_DEFAULT);"`).
+3. (Le déploiement est automatique à chaque modification de `service/` sur `main`.) Dans GitHub → Settings → Secrets and variables → Actions, créer : `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`, `FTP_DIR`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `LICENCE_CLE_SECRETE`, `ADMIN_HASH` (empreinte du mot de passe admin : `php -r "echo password_hash('votre-mot-de-passe', PASSWORD_DEFAULT);"`).
 4. Actions → « Déployer le service Jana » → Run workflow. Les tables se créent seules au premier appel.
 5. Ouvrir `/admin`, créer vos premiers clients et licences, publier la version.
 

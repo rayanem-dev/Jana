@@ -3,7 +3,7 @@ import Inventaire from './Inventaire';
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
-import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule, demander } from '../ui';
+import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useDroit, useModule, demander } from '../ui';
 
 type S = { id: number; code: string; designation_fr: string; unite: string; prix_achat: number; cmp: number; qte: number; valeur: number; alerte: boolean; seuil_alerte: number };
 type Mv = { id: number; date: string; qte: number; source: string; note: string; depot: string };
@@ -30,6 +30,7 @@ export default function Stock() {
 }
 
 function Etat() {
+  const voitAchat = useDroit('voir_prix_achat');
   const t = useT();
   const [depot, setDepot] = useState<number | ''>('');
   const [rech, setRech] = useState('');
@@ -61,7 +62,7 @@ function Etat() {
         { titre: t('code'), rendu: (s) => s.code }, { titre: t('designation'), rendu: (s) => s.designation_fr },
         { titre: t('qte_stock'), num: true, rendu: (s) => <span className={s.alerte ? 'neg' : ''}>{qfmt(s.qte)} {s.unite}</span> },
         { titre: t('seuil'), num: true, rendu: (s) => (s.seuil_alerte ? qfmt(s.seuil_alerte) : '') },
-        { titre: t('cmp'), num: true, rendu: (s) => fmt(s.cmp > 0 ? s.cmp : s.prix_achat) }, { titre: t('valeur'), num: true, rendu: (s) => fmt(s.valeur) },
+        ...(voitAchat ? [{ titre: t('cmp'), num: true, rendu: (s: S) => fmt(s.cmp > 0 ? s.cmp : s.prix_achat) }, { titre: t('valeur'), num: true, rendu: (s: S) => fmt(s.valeur) }] : []),
       ]} />
       {sel && (
         <Modal large titre={`${sel.code} — ${sel.designation_fr}`} onClose={() => setSel(null)}>

@@ -20,7 +20,7 @@ export function useEssai() {
 export function CompteARebours({ reste, licenceDemo }: { reste: number; licenceDemo?: boolean }) {
   const t = useT();
   const urgent = reste < 120000;
-  return <div className={`bandeau essai${urgent ? ' urgent' : ''}`} role="status">ESSAI · {t('essai_reset')} <strong>{mmss(reste)}</strong>{urgent ? ` — ${t('essai_avert')}` : ''}{licenceDemo && <> <button type="button" onClick={() => { if (confirm(t('ac_quitter_q'))) void window.gc?.licence.quitterDemo(); }}>{t('ac_quitter_demo')}</button></>}</div>;
+  return <div className={`bandeau essai${urgent ? ' urgent' : ''}`} role="status"><bdi>ESSAI</bdi> · {t('essai_reset')} <bdi><strong>{mmss(reste)}</strong></bdi>{urgent ? ` — ${t('essai_avert')}` : ''}{licenceDemo && <> <button type="button" onClick={() => { if (confirm(t('ac_quitter_q'))) void window.gc?.licence.quitterDemo(); }}>{t('ac_quitter_demo')}</button></>}</div>;
 }
 
 /** Bandeau du haut : compte à rebours de l'essai, ou état de la licence quand il demande l'attention. */

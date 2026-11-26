@@ -13,7 +13,7 @@ import { repondreDecouverte, chercherServeurs } from '../server/decouverte.js';
 import { sauvegarder as faireSauvegarde, listerSauvegardes } from '../core/sauvegarde.js';
 import { chiffrer, dechiffrer } from '../core/chiffrement.js';
 import { sauvegardeDue, prochaineSauvegarde, heureValide } from '../core/planification.js';
-import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, etatInternet, envoyerInternet, listerInternet, telechargerInternet, purgerInternet } from './sauvegarde-distante.js';
+import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, etatInternet, envoyerInternet, listerInternet, telechargerInternet, purgerInternet, cleInternet } from './sauvegarde-distante.js';
 import { verifierIntegrite } from '../core/integrite.js';
 import { CLE_PUBLIQUE } from '../core/cle-publique.js';
 import { empreinteMachine, verifierLicence } from '../core/licence.js';
@@ -191,6 +191,7 @@ ipcMain.handle('licence_verifier', async () => {
   if (!estAdmin() || !gestionnaireLicence) return { erreur: 'À faire sur le PC principal, par un administrateur' };
   try { return { ok: await gestionnaireLicence.verifier() }; } catch (e) { return { erreur: `Vérification impossible : ${e.message}` }; }
 });
+ipcMain.handle('licence_etat_ouverte', () => ({ etat: api?._lic?.etat || 'non_protegee', protegee: !!CLE_PUBLIQUE }));   // sans connexion : l'écran de connexion en a besoin
 ipcMain.handle('licence_machine', () => ({ machine: empreinteMachine(idMachine()), protegee: !!CLE_PUBLIQUE }));
 
 ipcMain.handle('api', (_e, methode, args) => {
@@ -207,7 +208,7 @@ ipcMain.handle('api', (_e, methode, args) => {
     if (methode === 'logout') { utilisateur = null; return { ok: true }; }
     if (methode === 'session') return { ok: utilisateur };
     if (typeof api[methode] !== 'function') return { erreur: `Méthode inconnue : ${methode}` };
-    return { ok: api[methode](args || {}, utilisateur) };
+    return { ok: api._exposer(methode, args || {}, utilisateur) };
   } catch (e) {
     return { erreur: e.message };
   }
@@ -377,6 +378,7 @@ const cfgFtp = () => { const f = paramSauv().ftp || {}; return { ...f, mdp: lire
 const cfgInternet = () => ({ jeton: gestionnaireLicence?.jeton() || '', machine: empreinteMachine(idMachine()) });
 const pad2 = (n) => String(n).padStart(2, '0');
 let sauvegardeEnCours = false;
+const NOM_INTERNET = 'jana-sauvegarde.jbk';        // une seule copie en ligne par client : elle remplace la précédente
 
 /** Fait toutes les sauvegardes prévues. Locale d'abord, puis (chiffrées) FTP et Internet si activées. Chaque destination est indépendante. */
 async function executerSauvegarde({ manuelle = false } = {}) {
@@ -390,15 +392,25 @@ async function executerSauvegarde({ manuelle = false } = {}) {
   if (dossierExtra()) await essayer('dossier', async () => { faireSauvegarde(db, dossierExtra(), { garder: p.garder, manuelle }); });
   const phrase = lireSecret(p.phrase);
   const nom = `jana-${maint.getFullYear()}-${pad2(maint.getMonth() + 1)}-${pad2(maint.getDate())}${manuelle ? `-${pad2(maint.getHours())}${pad2(maint.getMinutes())}${pad2(maint.getSeconds())}` : ''}.jbk`;
-  if (copie && (p.ftp?.actif || p.internet?.actif)) {
+  // FTP (réglage avancé, non proposé dans l'interface) : copie chiffrée par une phrase de passe.
+  if (copie && p.ftp?.actif) {
     const enc = path.join(os.tmpdir(), nom);
     try {
       if (!phrase) throw new Error('Phrase de chiffrement non définie');
       fs.writeFileSync(enc, chiffrer(fs.readFileSync(copie), phrase));
-      if (p.ftp?.actif) await essayer('ftp', async () => { await envoyerFtp(cfgFtp(), enc, nom); await purgerFtp(cfgFtp(), p.garder); });
-      if (p.internet?.actif) await essayer('internet', async () => { if (!CLE_PUBLIQUE || !cfgInternet().jeton) throw new Error('La sauvegarde Internet demande une licence activée'); await envoyerInternet(cfgInternet(), enc, nom); await purgerInternet(cfgInternet(), p.garder); });
-    } catch (x) { for (const k of ['ftp', 'internet']) if (p[k]?.actif && !res[k]) res[k] = { ok: false, quand: new Date().toISOString(), erreur: x.message }; }
+      await essayer('ftp', async () => { await envoyerFtp(cfgFtp(), enc, nom); await purgerFtp(cfgFtp(), p.garder); });
+    } catch (x) { if (!res.ftp) res.ftp = { ok: false, quand: new Date().toISOString(), erreur: x.message }; }
     finally { fs.rmSync(enc, { force: true }); }
+  }
+  // Internet : espace du client chez Jana. Chiffrement automatique (clé de la licence fournie par le service) ; une seule copie, la nouvelle remplace l'ancienne.
+  if (copie && p.internet?.actif) {
+    await essayer('internet', async () => {
+      const cfg = cfgInternet();
+      if (!CLE_PUBLIQUE || !cfg.jeton) throw new Error('La sauvegarde Internet demande une licence activée');
+      const cle = await cleInternet(cfg);
+      const enc = path.join(os.tmpdir(), NOM_INTERNET);
+      try { fs.writeFileSync(enc, chiffrer(fs.readFileSync(copie), cle)); await envoyerInternet(cfg, enc, NOM_INTERNET); await purgerInternet(cfg, 1); } finally { fs.rmSync(enc, { force: true }); }
+    });
   }
   const echec = Object.entries(res).filter(([, v]) => !v.ok);
   ecrireEtatSauv({ ...e, ...res, derniere_ok: res.local?.ok ? new Date().toISOString() : e.derniere_ok });
@@ -445,7 +457,7 @@ ipcMain.handle('sauvegarde_config_ecrire', (_e, c) => {
   if (c.ftp) { const f = { ...(p.ftp || {}), ...c.ftp }; if (c.ftp.mdp) f.mdp = protegerSecret(c.ftp.mdp); else if (c.ftp.mdp === undefined || c.ftp.mdp === '') f.mdp = p.ftp?.mdp; p.ftp = f; }
   if (c.internet) p.internet = { ...(p.internet || {}), ...c.internet };
   if (c.phrase) { if (String(c.phrase).length < 8) return { erreur: 'Phrase de chiffrement : 8 caractères au moins' }; p.phrase = protegerSecret(c.phrase); }
-  if ((p.ftp?.actif || p.internet?.actif) && !p.phrase) return { erreur: 'Choisissez une phrase de chiffrement avant d\'activer une sauvegarde distante' };
+  if (p.ftp?.actif && !p.phrase) return { erreur: 'Choisissez une phrase de chiffrement avant d\'activer une sauvegarde FTP' };
   config.sauvegarde = p; ecrireConfig();
   return etatSauvegarde();
 });
@@ -494,7 +506,7 @@ ipcMain.handle('sauvegarde_distante_restaurer', async (_e, { source, nom, phrase
   const dl = path.join(os.tmpdir(), `jana-restaure-${Date.now()}`);
   try {
     if (source === 'internet') await telechargerInternet(cfgInternet(), nom, dl); else await telechargerFtp(cfgFtp(), nom, dl);
-    const clair = dechiffrer(fs.readFileSync(dl), phrase || lireSecret(paramSauv().phrase));
+    const clair = dechiffrer(fs.readFileSync(dl), source === 'internet' ? await cleInternet(cfgInternet()) : (phrase || lireSecret(paramSauv().phrase)));
     fs.writeFileSync(`${dl}.db`, clair);
     const test = new DatabaseSync(`${dl}.db`);
     try {
@@ -504,6 +516,55 @@ ipcMain.handle('sauvegarde_distante_restaurer', async (_e, { source, nom, phrase
     await appliquerRestauration(`${dl}.db`);
     return { ok: true };
   } catch (x) { return { erreur: x.message }; } finally { fs.rmSync(dl, { force: true }); }
+});
+
+// Suppression d'une copie locale (dossier principal ou second dossier), avec contrôle strict du nom de fichier.
+ipcMain.handle('sauvegarde_supprimer', (_e, { fichier, extra }) => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const d = extra ? dossierExtra() : dossierSauv();
+  const nom = path.basename(String(fichier || ''));
+  if (!d || !listerSauvegardes(d).some((x) => x.fichier === nom)) return { erreur: 'Sauvegarde introuvable' };
+  fs.rmSync(path.join(d, nom), { force: true });
+  return etatSauvegarde();
+});
+// Télécharger la copie Internet : déchiffrée avec la clé de la licence, enregistrée sous forme de base Jana ordinaire.
+ipcMain.handle('sauvegarde_internet_telecharger', async () => {
+  if (!accesAdmin()) return { erreur: 'Accès refusé' };
+  const dl = path.join(os.tmpdir(), `jana-dl-${Date.now()}`);
+  try {
+    const cfg = cfgInternet(); const l = await listerInternet(cfg);
+    if (!l.length) return { erreur: 'Aucune sauvegarde en ligne pour le moment' };
+    const r = await dialog.showSaveDialog(fenetre, { defaultPath: `sauvegarde-jana-${String(l[0].quand || '').slice(0, 10) || 'internet'}.db`, filters: [{ name: 'Base Jana', extensions: ['db'] }] });
+    if (r.canceled || !r.filePath) return { ok: false };
+    await telechargerInternet(cfg, l[0].nom, dl);
+    fs.writeFileSync(r.filePath, dechiffrer(fs.readFileSync(dl), await cleInternet(cfg)));
+    return { ok: true, fichier: r.filePath };
+  } catch (x) { return { erreur: x.message }; } finally { fs.rmSync(dl, { force: true }); }
+});
+// Après une panne : au premier lancement, une fois le compte connecté, on propose de retrouver sa copie en ligne.
+const cfgInternetDepart = () => { try { return { jeton: JSON.parse(fs.readFileSync(fichierLicence(), 'utf8')).jeton || '', machine: empreinteMachine(idMachine()) }; } catch { return { jeton: '', machine: empreinteMachine(idMachine()) }; } };
+ipcMain.handle('sauvegarde_internet_depart', async () => {
+  if (config || !CLE_PUBLIQUE) return { ok: null };
+  const cfg = cfgInternetDepart(); if (!cfg.jeton) return { ok: null };
+  try { const l = await listerInternet(cfg); return { ok: l[0] ? { quand: l[0].quand, taille: l[0].taille } : null }; } catch { return { ok: null }; }
+});
+ipcMain.handle('sauvegarde_restaurer_depart', async () => {
+  if (config) return { erreur: 'Ce PC est déjà configuré' };
+  const dl = path.join(os.tmpdir(), `jana-restaure-${Date.now()}`);
+  try {
+    const cfg = cfgInternetDepart(); const l = await listerInternet(cfg);
+    if (!l.length) return { erreur: 'Aucune sauvegarde en ligne' };
+    await telechargerInternet(cfg, l[0].nom, dl);
+    fs.writeFileSync(`${dl}.db`, dechiffrer(fs.readFileSync(dl), await cleInternet(cfg)));
+    const test = new DatabaseSync(`${dl}.db`);
+    try { if (test.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('La sauvegarde est corrompue'); test.prepare('SELECT COUNT(*) FROM users').get(); } finally { test.close(); }
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    for (const suf of ['', '-wal', '-shm']) fs.rmSync(fichierBase() + suf, { force: true });
+    fs.copyFileSync(`${dl}.db`, fichierBase());
+    config = { role: 'principal', port: 5174, partage: true }; ecrireConfig();
+    relancer();
+    return { ok: true };
+  } catch (x) { return { erreur: x.message }; } finally { fs.rmSync(dl, { force: true }); fs.rmSync(`${dl}.db`, { force: true }); }
 });
 
 ipcMain.handle('sauvegarder', async () => {
@@ -621,6 +682,8 @@ function creerFenetre() {
   fenetre.loadFile(path.join(dossier, '..', 'dist', 'index.html'));
 }
 
+// Dates jj/mm/aaaa dans les champs de date, quel que soit le réglage régional de Windows (retour 26/11)
+app.commandLine.appendSwitch('lang', 'fr-FR');
 app.whenReady().then(async () => {
   // Intégrité : l'installateur embarque les empreintes de tous ses fichiers ; une modification est refusée.
   if (app.isPackaged) {

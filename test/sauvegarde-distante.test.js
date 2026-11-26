@@ -7,7 +7,7 @@ import http from 'node:http';
 import FtpSrv from 'ftp-srv';
 import { chiffrer, dechiffrer } from '../core/chiffrement.js';
 import { sauvegardeDue, prochaineSauvegarde, heureValide } from '../core/planification.js';
-import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, envoyerInternet, listerInternet, telechargerInternet, purgerInternet, etatInternet } from '../electron/sauvegarde-distante.js';
+import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, envoyerInternet, listerInternet, telechargerInternet, purgerInternet, etatInternet, cleInternet } from '../electron/sauvegarde-distante.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'jana-sd-'));
 
@@ -65,6 +65,7 @@ test('Internet : espace du client reconnu par sa licence, taille max, copies max
     auth = req.headers.authorization; const u = new URL(req.url, 'http://x');
     const json = (o, c = 200) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (req.headers.authorization !== 'Bearer JETON-OK') return json({ erreur: 'Licence inconnue' }, 401);
+    if (u.pathname.endsWith('/cle')) return json({ cle: 'CLE-DE-LA-LICENCE-0123456789-abcdefghijk' });
     if (u.pathname.endsWith('/etat')) return json({ quota_mo: 100, utilise_mo: 1, copies_max: 2, taille_max_mo: 1 });
     if (u.pathname.endsWith('/liste')) return json([...stock.keys()].map((nom) => ({ nom, taille: stock.get(nom).length })));
     if (u.pathname.endsWith('/depot')) { const parts = []; for await (const c of req) parts.push(c); stock.set(u.searchParams.get('nom'), Buffer.concat(parts)); return json({ ok: true }); }
@@ -86,5 +87,37 @@ test('Internet : espace du client reconnu par sa licence, taille max, copies max
     await assert.rejects(envoyerInternet(cfg, gros, 'jana-2026-11-24.jbk'), /dépasse l'espace de votre offre/);
     await assert.rejects(etatInternet({ ...cfg, jeton: 'FAUX' }), /Licence inconnue/);
     assert.equal(auth, 'Bearer FAUX');
+  } finally { serveur.close(); }
+});
+
+test('Internet : chiffrement automatique par la clé de la licence, sans phrase, et une seule copie en ligne', async () => {
+  const { chiffrer, dechiffrer } = await import('../core/chiffrement.js');
+  const stock = new Map();
+  const serveur = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://x'); const json = (o, c = 200) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (req.headers.authorization !== 'Bearer OK') return json({ erreur: 'Licence inconnue' }, 401);
+    if (u.pathname.endsWith('/cle')) return json({ cle: 'cle-secrete-de-la-licence-0123456789ABCDEFG' });
+    if (u.pathname.endsWith('/etat')) return json({ quota_mo: 100, utilise_mo: 0, copies_max: 1, taille_max_mo: 50 });
+    if (u.pathname.endsWith('/liste')) return json([...stock.keys()].map((nom) => ({ nom, taille: stock.get(nom).length, quand: '2026-11-26T00:01:00' })));
+    if (u.pathname.endsWith('/depot')) { const parts = []; for await (const c of req) parts.push(c); stock.clear(); stock.set(u.searchParams.get('nom'), Buffer.concat(parts)); return json({ ok: true }); }   // une seule copie : remplacée
+    if (u.pathname.endsWith('/telecharger')) { res.writeHead(200); return res.end(stock.get(u.searchParams.get('nom'))); }
+    json({ erreur: 'inconnu' }, 404);
+  });
+  await new Promise((r) => serveur.listen(0, '127.0.0.1', r));
+  const cfg = { url: `http://127.0.0.1:${serveur.address().port}/api`, jeton: 'OK', machine: 'm1' };
+  try {
+    const cle = await cleInternet(cfg);
+    assert.equal(cle.length, 43);
+    await assert.rejects(cleInternet({ ...cfg, jeton: 'FAUX' }), /Licence inconnue/);
+    const base1 = Buffer.from('base de données, première nuit'); const base2 = Buffer.from('base de données, deuxième nuit');
+    for (const [jour, base] of [['1', base1], ['2', base2]]) {
+      const f = path.join(tmp(), `enc${jour}`); fs.writeFileSync(f, chiffrer(base, cle));
+      await envoyerInternet(cfg, f, 'jana-sauvegarde.jbk'); await purgerInternet(cfg, 1);
+    }
+    const l = await listerInternet(cfg);
+    assert.equal(l.length, 1, 'une seule copie en ligne');
+    const dl = path.join(tmp(), 'dl'); await telechargerInternet(cfg, l[0].nom, dl);
+    assert.equal(dechiffrer(fs.readFileSync(dl), await cleInternet(cfg)).toString(), base2.toString(), 'restauration après une panne : la clé revient avec le compte');
+    assert.throws(() => dechiffrer(fs.readFileSync(dl), 'une-autre-cle-0123456789'), /./, 'sans la bonne clé la copie est illisible');
   } finally { serveur.close(); }
 });
