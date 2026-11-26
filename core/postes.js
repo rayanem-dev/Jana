@@ -75,15 +75,16 @@ export function creerPostes(db, api, o) {
       autoriser(user, 'parametres');
       const now = Date.now();
       const postes = q('SELECT * FROM postes ORDER BY principal DESC, premiere').map((p) => ({ ...p, connecte: p.statut === 'actif' && now - new Date(p.derniere).getTime() < 3 * 60e3, absent_h: Math.round((now - new Date(p.derniere).getTime()) / H * 10) / 10 }));
-      return { places: api._lic.places, utilises: actifs(), delai_h: delaiH(), auto: String(params().postes_auto) !== '0', navigateur: String(params().acces_navigateur) !== '0', postes };
+      return { places: api._lic.places, utilises: actifs(), delai_h: delaiH(), auto: String(params().postes_auto) !== '0', navigateur: String(params().acces_navigateur) !== '0', verificateur: String(params().verificateur_prix) !== '0', postes };
     },
     postes_journal({ limite = 100 }, user) { autoriser(user, 'parametres'); return q('SELECT * FROM postes_journal ORDER BY id DESC LIMIT ?', Math.min(500, Number(limite) || 100)); },
-    postes_reglages({ delai_h, auto, navigateur }, user) {
+    postes_reglages({ delai_h, auto, navigateur, verificateur }, user) {
       autoriser(user, 'parametres', true);
       const ecrire = (k, v) => run('INSERT INTO parametres (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', k, String(v));
       if (delai_h !== undefined) { const d = Number(delai_h); if (!(d >= 1 && d <= 72)) erreur('Délai : entre 1 et 72 heures'); ecrire('postes_delai_h', d); }
       if (auto !== undefined) ecrire('postes_auto', auto ? 1 : 0);
       if (navigateur !== undefined) ecrire('acces_navigateur', navigateur ? 1 : 0);
+      if (verificateur !== undefined) ecrire('verificateur_prix', verificateur ? 1 : 0);
       return api.postes_liste({}, user);
     },
     poste_liberer({ id }, user) {

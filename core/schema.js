@@ -505,4 +505,36 @@ export const MIGRATIONS = [
   );
   CREATE INDEX idx_coffre_date ON coffre(date);
   `,
+  // 12 : ticket en cours (reprise après coupure), carte de fidélité à code-barres, inventaires par sessions
+  `
+  CREATE TABLE ticket_en_cours (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    contenu TEXT NOT NULL,                      -- JSON : lignes, client, remise
+    maj TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  ALTER TABLE tiers ADD COLUMN carte TEXT;      -- carte de fidélité (code-barres)
+  CREATE UNIQUE INDEX idx_tiers_carte ON tiers(carte) WHERE carte IS NOT NULL AND carte <> '';
+
+  CREATE TABLE inventaires (
+    id INTEGER PRIMARY KEY,
+    ref TEXT NOT NULL,
+    date TEXT NOT NULL,
+    depot_id INTEGER REFERENCES depots(id),
+    statut TEXT NOT NULL DEFAULT 'ouvert',      -- ouvert | clos
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    clos_le TEXT,
+    resume TEXT                                 -- JSON : écarts à la clôture
+  );
+  CREATE TABLE inventaire_lignes (
+    id INTEGER PRIMARY KEY,
+    inventaire_id INTEGER NOT NULL REFERENCES inventaires(id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(id),
+    qte_comptee REAL NOT NULL DEFAULT 0,
+    qte_theorique REAL NOT NULL DEFAULT 0,      -- stock au moment du dernier comptage
+    maj TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (inventaire_id, article_id)
+  );
+  INSERT OR IGNORE INTO parametres (cle, valeur) VALUES ('verificateur_prix', '1');
+  `,
 ];

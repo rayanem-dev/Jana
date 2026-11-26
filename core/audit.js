@@ -69,6 +69,7 @@ export function auditerMethodes(db, api, journal) {
     cloture_ouvrir: { action: 'periode_rouverte', entite: 'cloture', detail: (a) => a },
     exercice_cloturer: { action: 'exercice_cloture', entite: 'cloture', detail: (a) => a },
     articles_importer: { action: 'import_articles', entite: 'article', saute: (a) => !!a.simulation, detail: (a, r) => ({ crees: r?.crees, mis_a_jour: r?.mis_a_jour, erreurs: r?.erreurs?.length }) },
+    inventaire_cloturer: { action: 'inventaire_clos', entite: 'inventaire', id: (a) => a.id, detail: (a, r) => r?.resume },
     tiers_importer: { action: 'import_tiers', entite: 'tiers', saute: (a) => !!a.simulation, detail: (a, r) => ({ type: a.options?.type, crees: r?.crees, mis_a_jour: r?.mis_a_jour, erreurs: r?.erreurs?.length }) },
     catalogue_demarrage_importer: { action: 'import_catalogue', entite: 'article', saute: (a) => !!a.simulation, detail: (a, r) => ({ crees: r?.crees }) },
   };

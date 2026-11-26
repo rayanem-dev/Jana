@@ -1,8 +1,9 @@
 import { AlertesStock } from './AchatsAlertes';
+import Inventaire from './Inventaire';
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
-import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule } from '../ui';
+import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule, demander } from '../ui';
 
 type S = { id: number; code: string; designation_fr: string; unite: string; prix_achat: number; cmp: number; qte: number; valeur: number; alerte: boolean; seuil_alerte: number };
 type Mv = { id: number; date: string; qte: number; source: string; note: string; depot: string };
@@ -13,7 +14,7 @@ export default function Stock() {
   const t = useT();
   const lots = useModule('lots'); const series = useModule('series');
   const [onglet, setOnglet] = useState('etat');
-  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, { cle: 'alertes', titre: t('al_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
+  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, { cle: 'alertes', titre: t('al_titre') }, { cle: 'inventaire', titre: t('inv_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
   void lots;
   return (
     <>
@@ -22,6 +23,7 @@ export default function Stock() {
       {onglet === 'etat' && <Etat />}
       {onglet === 'reappro' && <Reappro />}
       {onglet === 'alertes' && <AlertesStock />}
+      {onglet === 'inventaire' && <Inventaire />}
       {onglet === 'series' && <Series />}
     </>
   );
@@ -45,7 +47,7 @@ function Etat() {
   const depotCourant = Number(depot || depots[0]?.id || 1);
   const ajuster = async () => { try { await appel('stock_ajuster', { article_id: sel!.id, depot_id: depotCourant, qte_reelle: reel }); await refresh(); setE(''); } catch (x) { setE(msg(x)); } };
   const transferer = async () => { try { await appel('stock_transferer', { article_id: sel!.id, depot_source: depotCourant, depot_dest: vers, qte }); await refresh(); setE(''); } catch (x) { setE(msg(x)); } };
-  const nouveauDepot = async () => { const n = prompt(t('depot')); if (n) { await appel('depots_enregistrer', { nom_fr: n }); rechD(); } };
+  const nouveauDepot = async () => { const n = await demander(t('depot')); if (n) { await appel('depots_enregistrer', { nom_fr: n }); rechD(); } };
   return (
     <>
       <div className="entete">

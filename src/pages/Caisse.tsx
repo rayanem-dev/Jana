@@ -4,9 +4,9 @@ import { createPortal } from 'react-dom';
 import { appel, type Materiel } from '../api';
 import { afficher, imprimerPage, imprimerTicket, lireMateriel, ouvrirTiroir } from '../materiel';
 import { useLangue, useT } from '../i18n';
-import { Erreur, Modal, fmt, msg, nomLigne, qfmt, useCharge, useModule } from '../ui';
+import { Erreur, Modal, fmt, msg, nomLigne, qfmt, useCharge, useModule, demander } from '../ui';
 
-type Art = { id: number; code: string; designation_fr: string; designation_ar?: string; famille_id: number | null; unite: string; prix_ht: number; tva_taux: number; stock: number; suivi_serie?: number; qte_defaut?: number };
+type Art = { vente_vrac?: number; id: number; code: string; designation_fr: string; designation_ar?: string; famille_id: number | null; unite: string; prix_ht: number; tva_taux: number; stock: number; suivi_serie?: number; qte_defaut?: number };
 type Panier = { article_id: number; qte: number; prix_ht?: number; series?: string; manuel?: { designation: string; prix_ttc: number; tva_taux: number } };
 type LCalc = { article_id: number; article_code: string; designation: string; designation_ar?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; offert: boolean };
 type Bon = { id: number; montant: number; points: number; date_fin: string | null };
@@ -120,37 +120,69 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
     return () => { vivant = false; };
   }, [panier, client, remise]);
 
+  const matRef = useRef(mat); matRef.current = mat;
+  const [vrac, setVrac] = useState<Art | null>(null);
   const ajouter = useCallback((a: Art, qte = 1) => {
     if (poidsRef.current) { qte = poidsRef.current; poidsRef.current = null; setPoids(null); }   // poids lu sur la balance
+    else if (a.vente_vrac && !a.suivi_serie && qte === 1 && (!a.qte_defaut || a.qte_defaut === 1)) {
+      // Article vendu au poids / au montant : pesée automatique si une balance est reliée, sinon fenêtre poids ou montant.
+      void (async () => {
+        if (matRef.current?.balance.actif && window.gc) { const r = await window.gc.materiel.peser(); if (typeof r.ok === 'object' && r.ok.stable && r.ok.poids_kg > 0) { poser(a, r.ok.poids_kg); return; } }
+        setVrac(a);
+      })();
+      return;
+    }
+    poser(a, qte);
+  }, [t]);
+  async function poser(a: Art, qte: number) {
     if (a.suivi_serie) {
-      const s = prompt(t('series'));
+      const s = await demander(t('series'));
       if (!s) return;
       setPanier((p) => [...p, { article_id: a.id, qte: 1, series: s }]);
     } else {
       setPanier((p) => {
         const i = p.findIndex((l) => l.article_id === a.id && l.prix_ht === undefined && !l.manuel);
-        return i >= 0 ? p.map((l, j) => (j === i ? { ...l, qte: l.qte + qte } : l)) : [...p, { article_id: a.id, qte }];
+        return i >= 0 ? p.map((l, j) => (j === i ? { ...l, qte: Math.round((l.qte + qte) * 1000) / 1000 } : l)) : [...p, { article_id: a.id, qte }];
       });
     }
     refocus();
-  }, [t]);
+  }
 
+  /** Une carte de fidélité lue au lecteur sélectionne le client (nom, points). */
+  const carteLue = async (v: string) => {
+    try { const c = await appel<Tiers | null>('pos_client_par_carte', { carte: v }); if (c) { setClient(c); setErreur(''); return true; } } catch { /* pas une carte */ }
+    return false;
+  };
   const rechercher = async () => {
     const v = terme.trim();
     if (!v) return;
     try {
       const r = await appel<Art[]>('pos_rechercher', { terme: v, tiers_id: client?.id });
-      if (r.length === 1) { ajouter(r[0], r[0].qte_defaut || 1); setTerme(''); } else if (!r.length) { setErreur(`${v} : ${t('aucun')}`); if (inconnuOk) { setInconnu(/^\d{6,14}$/.test(v) ? v : ''); setDlg('inconnu'); } }
+      if (r.length === 1) { ajouter(r[0], r[0].qte_defaut || 1); setTerme(''); } else if (!r.length && /^\d{8,14}$/.test(v) && await carteLue(v)) { setTerme(''); } else if (!r.length) { setErreur(`${v} : ${t('aucun')}`); if (inconnuOk) { setInconnu(/^\d{6,14}$/.test(v) ? v : ''); setDlg('inconnu'); } }
     } catch (x) { setErreur(msg(x)); }
   };
 
+  // Ticket en cours : sauvegardé à chaque changement ; retrouvé après une coupure de courant ou une fermeture accidentelle.
+  const [reprise, setReprise] = useState<{ lignes: Panier[]; tiers_id: number | null; remise_pct: number; maj: string } | null>(null);
+  useEffect(() => { appel<typeof reprise>('pos_brouillon_lire').then((b) => { if (b?.lignes?.length) setReprise(b); }).catch(() => undefined); }, []);
+  useEffect(() => {
+    if (reprise) return;                              // on ne touche pas au ticket sauvegardé tant que l'agent n'a pas choisi
+    const i = setTimeout(() => { void appel('pos_brouillon_ecrire', { lignes: panier, tiers_id: client?.id ?? null, remise_pct: remise }).catch(() => undefined); }, 500);
+    return () => clearTimeout(i);
+  }, [panier, client, remise, reprise]);
+  const reprendreBrouillon = async () => {
+    if (!reprise) return;
+    setPanier(reprise.lignes); setRemise(reprise.remise_pct || 0);
+    if (reprise.tiers_id) { try { const c = (await appel<Tiers[]>('tiers_liste', { type: 'C' })).find((x) => x.id === reprise.tiers_id); if (c) setClient(c); } catch { /* client introuvable */ } }
+    setReprise(null); refocus();
+  };
   const total = calc?.net_a_payer ?? 0;
   const nouvelleVente = () => { setPanier([]); setClient(null); setRemise(0); setCalc(null); setRecu(null); setEchange(null); setErreur(''); onChange(); rechAttentes(); refocus(); };
   const vider = () => { if (panier.length && !confirm(t('vider') + ' ?')) return; nouvelleVente(); };
 
   const mettreEnAttente = async () => {
     if (!panier.length) return;
-    const repere = prompt(t('repere')) ?? '';
+    const repere = (await demander(t('repere'))) ?? '';
     try { await appel('pos_attente_mettre', { lignes: panier, tiers_id: client?.id, repere, remise_pct: remise }); nouvelleVente(); } catch (x) { setErreur(msg(x)); }
   };
   const reprendre = async (id: number) => {
@@ -200,7 +232,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
   void useMemo;
 
   const ajouterRaccourci = async (a: Art) => {
-    const texte = prompt(t('raccourcis'), a.designation_fr.slice(0, 15));
+    const texte = await demander(t('raccourcis'), a.designation_fr.slice(0, 15));
     if (!texte) return;
     try { await appel('pos_raccourcis_enregistrer', { texte, article_id: a.id, indice: raccs.length }); rechRaccs(); } catch (x) { setErreur(msg(x)); }
   };
@@ -240,7 +272,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
                   {l.offert ? <div className="qte-fixe">× {qfmt(l.qte)}</div> : (
                     <div className="qte">
                       <button aria-label="−" onClick={() => setPanier((p) => p.flatMap((x, j) => (j === idx ? (x.qte > 1 ? [{ ...x, qte: x.qte - 1 }] : []) : [x])))}>−</button>
-                      <button className="valeur" onClick={() => { const v = prompt(t('qte'), String(l.qte)); if (v && Number(v) > 0) setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: Number(v) } : x))); }}>{qfmt(l.qte)}</button>
+                      <button className="valeur" onClick={async () => { const v = await demander(t('qte'), String(l.qte)); if (v && Number(v) > 0) setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: Number(v) } : x))); }}>{qfmt(l.qte)}</button>
                       <button aria-label="+" onClick={() => setPanier((p) => p.map((x, j) => (j === idx ? { ...x, qte: x.qte + 1 } : x)))}>+</button>
                     </div>
                   )}
@@ -254,6 +286,10 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
             })}
           </div>
           <Erreur texte={erreur} />
+          {reprise && !panier.length && (
+            <div className="bandeau info" role="status">↩ {t('reprise_ticket').replace('{n}', String(reprise.lignes.length)).replace('{h}', reprise.maj.slice(11, 16))}{' '}
+              <button className="primaire" onClick={reprendreBrouillon}>{t('reprendre')}</button> <button onClick={() => { setReprise(null); }}>{t('reprise_ignorer')}</button></div>
+          )}
           <div className="ticket-total">
             {calc && calc.total_remise > 0 && <div className="sous"><span>{t('remise')}</span><span>−{fmt(calc.total_remise)}</span></div>}
             {creditEchange > 0 && <div className="sous"><span>{t('echange')}</span><span>−{fmt(creditEchange)}</span></div>}
@@ -343,6 +379,7 @@ function Vente({ session, pub, role, onChange }: { session: Bilan; pub: Pub; rol
             <div className="pied"><button className="gros" onClick={() => imprimer({ ...recu.document, rendu: recu.rendu })}>{t('imprimer')}</button><button className="primaire gros" onClick={nouvelleVente} autoFocus>{t('nouvelle_vente')}</button></div>
           </Modal>
         )}
+        {vrac && <Vrac art={vrac} onClose={() => { setVrac(null); refocus(); }} onOk={(q) => { poser(vrac, q); setVrac(null); setTerme(''); }} />}
         {dlg === 'charge' && <FormCharge onClose={() => setDlg(null)} onFait={onChange} />}
         {dlg === 'coffre' && <FormCoffre onClose={() => setDlg(null)} onFait={onChange} />}
         {dlg === 'inconnu' && <ProduitInconnu code={inconnu} onClose={() => { setDlg(null); refocus(); }} onCree={(a) => { ajouter(a as unknown as Art); setTerme(''); setDlg(null); }} />}
@@ -651,6 +688,25 @@ function ProduitInconnu({ code, onClose, onCree }: { code: string; onClose: () =
       <label className="champ"><span>{t('pi_prix')}</span><input type="number" inputMode="decimal" step="any" value={f.prix_ttc} onChange={(ev) => setF({ ...f, prix_ttc: ev.target.value })} onKeyDown={(ev) => ev.key === 'Enter' && creer(sim.length > 0)} /></label>
       <label className="champ"><span>{t('tva')} %</span><select value={f.tva_taux} onChange={(ev) => setF({ ...f, tva_taux: ev.target.value })}>{(tvas.length ? tvas : [{ id: 0, taux: 19 }]).map((x) => <option key={x.id} value={x.taux}>{x.taux}</option>)}</select></label>
       <div className="pied"><button onClick={onClose}>{t('annuler')}</button><button className="primaire gros" disabled={!f.designation.trim() || !(Number(f.prix_ttc) > 0)} onClick={() => creer(sim.length > 0)}>{sim.length > 0 ? t('pi_creer_quand_meme') : t('pi_ajouter')}</button></div>
+    </Modal>
+  );
+}
+
+/** Article vendu au poids : le client demande un poids ou un montant (« 200 DA de tomates »). */
+function Vrac({ art, onClose, onOk }: { art: Art; onClose: () => void; onOk: (qte: number) => void }) {
+  const t = useT();
+  const pu = art.prix_ht * (1 + art.tva_taux / 100);
+  const [kg, setKg] = useState(''); const [da, setDa] = useState('');
+  const maj = (champ: 'kg' | 'da', v: string) => {
+    if (champ === 'kg') { setKg(v); setDa(v && pu ? (Number(v) * pu).toFixed(2) : ''); } else { setDa(v); setKg(v && pu ? (Number(v) / pu).toFixed(3) : ''); }
+  };
+  const q = Math.round(Number(kg) * 1000) / 1000;
+  return (
+    <Modal titre={`${art.designation_fr} — ${fmt(pu)} / ${art.unite || 'kg'}`} onClose={onClose}>
+      <p className="doux">{t('vrac_aide')}</p>
+      <label className="champ"><span>{t('vrac_poids')}</span><input autoFocus type="number" inputMode="decimal" step="any" value={kg} onChange={(ev) => maj('kg', ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && q > 0 && onOk(q)} /></label>
+      <label className="champ"><span>{t('vrac_montant')}</span><input type="number" inputMode="decimal" step="any" value={da} onChange={(ev) => maj('da', ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && q > 0 && onOk(q)} /></label>
+      <div className="pied"><button onClick={onClose}>{t('annuler')}</button><button className="primaire gros" disabled={!(q > 0)} onClick={() => onOk(q)}>{t('pi_ajouter')}</button></div>
     </Modal>
   );
 }

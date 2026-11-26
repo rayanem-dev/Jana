@@ -12,6 +12,7 @@ const SECURITE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY
 export function demarrerServeur({ api, identite = null, tls = null, version = null, installateur = null, port = 5174, host = '127.0.0.1', racine, dureeSession = 12 * 3600e3, essaisMax = 8, fenetreEssais = 5 * 60e3 }) {
   const sessions = new Map();   // jeton -> { user, poste, ip, debut, derniere }
   const echecs = new Map();     // ip -> [horodatages]
+  const prixAcces = new Map();  // ip -> [horodatages] (vérificateur de prix)
   const dist = racine ? path.resolve(racine) : null;
 
   const lireCorps = (req) => new Promise((ok, ko) => {
@@ -72,6 +73,19 @@ export function demarrerServeur({ api, identite = null, tls = null, version = nu
     }
     // Carte d'identité publique (nom du magasin, version) : sert aux postes pour reconnaître le serveur.
     if (req.method === 'GET' && url.pathname === '/api/identite') return envoyer(200, { app: 'jana', version, ...(identite ? identite() : {}) });
+    // Vérificateur de prix : page de libre-service (tablette, borne) ; lecture seule, aucune donnée confidentielle, limitée par adresse.
+    if (req.method === 'GET' && (url.pathname === '/prix-api' || url.pathname === '/prix')) {
+      if (String(api._param('verificateur_prix')) === '0') { res.writeHead(404, SECURITE); return res.end(); }
+      if (url.pathname === '/prix-api') {
+        const t = Date.now(); const l = (prixAcces.get(ip) || []).filter((x) => t - x < 60e3); l.push(t); prixAcces.set(ip, l);
+        if (l.length > 90) return envoyer(429, { erreur: 'Trop de requêtes' });
+        return envoyer(200, api._prix_public(url.searchParams.get('code')));
+      }
+      const pf = dist && path.join(dist, 'prix.html');
+      if (!pf || !fs.existsSync(pf)) { res.writeHead(404, SECURITE); return res.end('Page non construite.'); }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITE, 'Cache-Control': 'no-store' });
+      return fs.createReadStream(pf).pipe(res);
+    }
     // Installateur de la nouvelle version, téléchargé par les postes depuis le serveur (empreinte vérifiée par le poste).
     if (req.method === 'GET' && url.pathname === '/api/installateur') {
       const inst = installateur ? installateur() : null;

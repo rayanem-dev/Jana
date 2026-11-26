@@ -83,3 +83,26 @@ export const Case = ({ valeur, onChange, label }: { valeur: unknown; onChange: (
 /** Désignation d'une ligne dans la langue de l'interface (le texte libre saisi à la main reste tel quel). */
 export const nomLigne = (l: { designation?: string; article_designation_fr?: string; article_designation_ar?: string; designation_ar?: string }, langue: string) =>
   langue === 'ar' ? (l.designation_ar || (l.article_designation_ar && l.designation === l.article_designation_fr ? l.article_designation_ar : l.designation)) : l.designation;
+
+/**
+ * Fenêtre de saisie (remplace `window.prompt`, absent d'Electron). Renvoie le texte saisi, ou `null` si l'utilisateur annule.
+ * Construite directement dans la page : utilisable depuis n'importe quel gestionnaire d'évènement, avec `await`.
+ */
+export function demander(message: string, defaut = ''): Promise<string | null> {
+  return new Promise((resolve) => {
+    const ar = document.documentElement.lang === 'ar';
+    const voile = document.createElement('div'); voile.className = 'voile'; voile.setAttribute('role', 'dialog'); voile.setAttribute('aria-modal', 'true');
+    const boite = document.createElement('div'); boite.className = 'modale'; boite.dir = ar ? 'rtl' : 'ltr';
+    const corps = document.createElement('div'); corps.className = 'corps'; corps.style.display = 'grid'; corps.style.gap = '12px';
+    const texte = document.createElement('div'); texte.textContent = message;
+    const champ = document.createElement('input'); champ.value = defaut; champ.setAttribute('aria-label', message);
+    const pied = document.createElement('div'); pied.className = 'pied';
+    const non = document.createElement('button'); non.textContent = ar ? 'إلغاء' : 'Annuler';
+    const oui = document.createElement('button'); oui.className = 'primaire'; oui.textContent = ar ? 'موافق' : 'OK';
+    const fin = (v: string | null) => { voile.remove(); resolve(v); };
+    non.onclick = () => fin(null); oui.onclick = () => fin(champ.value);
+    champ.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); fin(champ.value); } else if (e.key === 'Escape') { e.preventDefault(); fin(null); } };
+    pied.append(non, oui); corps.append(texte, champ, pied); boite.append(corps); voile.append(boite); document.body.append(voile);
+    champ.focus(); champ.select();
+  });
+}

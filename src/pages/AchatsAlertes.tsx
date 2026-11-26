@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
-import { Erreur, Modal, Table, msg, qfmt } from '../ui';
+import { Erreur, Modal, Table, msg, qfmt, demander } from '../ui';
 
 type Alerte = { id: number; code: string; designation_fr: string; designation_ar?: string; qte: number; seuil_alerte: number; critique: boolean; manque: number; commandee: number; fournisseur_id: number | null; fournisseur: string | null; origine_fournisseur: string | null; etat: string; jusqua?: string | null };
 type Resume = { a_commander: number; sans_fournisseur: number; en_commande: number; reportes: number; desactives: number; provisoires: number };
@@ -43,7 +43,7 @@ export function AlertesStock() {
           </select>) },
         { titre: '', rendu: (a) => (
           <span className="actions-ligne">
-            {a.etat !== 'desactive' && a.etat !== 'reporte' && <button onClick={() => { const j = prompt(t('al_reporter_q'), '7'); if (j && Number(j) > 0) void agir({ article_id: a.id, statut: 'reporte', jusqua: plusJours(Number(j)) }); }}>{t('al_reporter')}</button>}
+            {a.etat !== 'desactive' && a.etat !== 'reporte' && <button onClick={async () => { const j = await demander(t('al_reporter_q'), '7'); if (j && Number(j) > 0) void agir({ article_id: a.id, statut: 'reporte', jusqua: plusJours(Number(j)) }); }}>{t('al_reporter')}</button>}
             {a.etat !== 'desactive' && <button onClick={() => agir({ article_id: a.id, statut: 'desactive' })}>{t('al_desactiver')}</button>}
             {(a.etat === 'desactive' || a.etat === 'reporte') && <button className="primaire" onClick={() => agir({ article_id: a.id, statut: 'actif' })}>{t('al_reactiver')}</button>}
           </span>) },

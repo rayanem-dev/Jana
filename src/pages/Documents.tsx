@@ -4,7 +4,7 @@ import { appel, estBureau } from '../api';
 import { enLettres, nomDoc, useLangue, useT } from '../i18n';
 import { BandeauAchats } from './AchatsAlertes';
 import SuiviCommande from './SuiviCommande';
-import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, qfmt, useCharge, useModule } from '../ui';
+import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, qfmt, useCharge, useModule, demander } from '../ui';
 import type { Article } from './Articles';
 import type { Tiers } from './Tiers';
 
@@ -209,11 +209,11 @@ function Editeur({ doc, onClose, onOuvrir }: { doc: Doc; onClose: () => void; on
       <Champ label={t('observation')} large><textarea rows={2} value={d.observation ?? ''} disabled={verrou} onChange={(ev) => setD({ ...d, observation: ev.target.value })} /></Champ>
       <div className="pied">
         {d.id && !verrou && <button className="danger" onClick={() => confirm(t('confirmer_sup')) && agir('documents_supprimer', { id: d.id }, onClose)}>{t('supprimer')}</button>}
-        {d.id && verrou && session?.role === 'admin' && <button onClick={() => { const m = prompt(t('motif_correction')); if (m) void agir('documents_devalider', { id: d.id, motif: m }, setD); }}>{t('devalider')}</button>}
+        {d.id && verrou && session?.role === 'admin' && <button onClick={async () => { const m = await demander(t('motif_correction')); if (m) void agir('documents_devalider', { id: d.id, motif: m }, setD); }}>{t('devalider')}</button>}
         {d.id && verrou && d.type === 'CA' && <>
           <button className="primaire" onClick={() => agir('reception_depuis_commande', { commande_id: d.id }, onOuvrir)}>{t('rc_creer')}</button>
           <button onClick={() => setSuivi(true)}>{t('rc_suivi')}</button>
-          <button onClick={() => { const m = prompt(t('rc_solder_q')); if (m) void agir('commande_solder', { id: d.id, motif: m }, () => setSuivi(true)); }}>{t('rc_solder')}</button>
+          <button onClick={async () => { const m = await demander(t('rc_solder_q')); if (m) void agir('commande_solder', { id: d.id, motif: m }, () => setSuivi(true)); }}>{t('rc_solder')}</button>
         </>}
         {d.id && SUITES[d.type]?.filter((s) => !(d.type === 'CA' && s === 'BR')).map((s) => <button key={s} onClick={() => agir('documents_transformer', { id: d.id, type: s }, onOuvrir)}>{t('transformer').replace('…', '')} {nomDoc(d.domaine, s, langue)}</button>)}
         {d.id && <button onClick={imprimer}>{t('imprimer')}</button>}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prix · السعر</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: radial-gradient(circle at 50% 25%, #17305a 0%, #0c1a33 75%); color: #f2f6fb; display: grid; place-items: center; text-align: center; padding: 20px; }
+  main { width: min(900px, 100%); }
+  .marque { font-size: 28px; font-weight: 700; letter-spacing: .04em; color: #66bcaf; margin-bottom: 18px; }
+  .consigne { font-size: clamp(26px, 5vw, 46px); font-weight: 600; }
+  .consigne small { display: block; font-size: .7em; opacity: .8; margin-top: 6px; }
+  .designation { font-size: clamp(28px, 6vw, 56px); font-weight: 700; line-height: 1.15; }
+  .designation-ar { font-size: clamp(24px, 5vw, 46px); opacity: .9; margin-top: 4px; }
+  .prix { font-size: clamp(64px, 18vw, 170px); font-weight: 800; color: #efcd83; margin: 12px 0 0; line-height: 1; }
+  .prix span { font-size: .28em; opacity: .85; margin-inline-start: 8px; }
+  .promo { margin-top: 14px; display: inline-block; background: #be4c65; border-radius: 12px; padding: 10px 22px; font-size: clamp(20px, 3.6vw, 32px); font-weight: 600; }
+  .carte { font-size: clamp(30px, 6vw, 60px); font-weight: 700; color: #66bcaf; }
+  .erreur { font-size: clamp(26px, 5vw, 44px); color: #ff9aae; }
+  input { position: fixed; left: -9999px; }
+</style>
+</head>
+<body>
+<main id="m"><div class="marque">Jana · جنى</div><div id="c"></div></main>
+<input id="s" autofocus autocomplete="off" inputmode="none">
+<script>
+  const s = document.getElementById('s'), c = document.getElementById('c');
+  let t = null;
+  const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (k) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[k]));
+  const fmt = (n) => Number(n).toLocaleString('fr-DZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const repos = () => { c.innerHTML = '<div class="consigne">Scannez le code-barres du produit<small>امسح الباركود الخاص بالمنتج</small></div>'; };
+  const afficher = (html) => { c.innerHTML = html; clearTimeout(t); t = setTimeout(repos, 7000); };
+  async function lire(code) {
+    try {
+      const r = await (await fetch('/prix-api?code=' + encodeURIComponent(code))).json();
+      if (r.erreur) return afficher('<div class="erreur">' + (r.erreur === 'Produit inconnu' ? 'Produit inconnu — اسأل الموظف' : esc(r.erreur)) + '</div>');
+      if (r.type === 'carte') return afficher('<div class="carte">' + esc(r.points) + ' points · نقطة</div>' + (r.bons > 0 ? '<div class="promo">Bon d\'achat : ' + fmt(r.bons) + ' DA</div>' : ''));
+      afficher('<div class="designation">' + esc(r.designation_fr) + '</div>' + (r.designation_ar ? '<div class="designation-ar" dir="rtl">' + esc(r.designation_ar) + '</div>' : '') +
+        '<div class="prix">' + fmt(r.prix_ttc) + '<span>DA</span></div>' +
+        (r.promo ? '<div class="promo">Promotion : ' + esc(r.promo.achetez) + ' achetés = ' + esc(r.promo.offert) + ' offert(s)</div>' : ''));
+    } catch (e) { afficher('<div class="erreur">Service indisponible</div>'); }
+  }
+  s.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const v = s.value.trim(); s.value = ''; if (v) lire(v); } });
+  document.addEventListener('click', () => s.focus()); setInterval(() => document.activeElement !== s && s.focus(), 2000);
+  repos();
+</script>
+</body>
+</html>

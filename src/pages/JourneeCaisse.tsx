@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
-import { Champ, Erreur, Modal, Onglets, Table, aujourdhui, fmt, msg, qfmt } from '../ui';
+import { Champ, Erreur, Modal, Onglets, Table, aujourdhui, fmt, msg, qfmt, demander } from '../ui';
 
 const TYPES_CHARGE = ['loyer', 'electricite', 'salaire', 'transport', 'achat_divers', 'autre'];
 const TYPES_PERTE = ['casse', 'perime', 'vol', 'autre'];
@@ -87,7 +87,7 @@ export function ChargesPertesCoffre() {
     appel<typeof solde>('coffre_solde').then(setSolde).catch(() => undefined);
   }, [p]);
   useEffect(charger, [charger]);
-  const supprimer = async (id: number) => { const m = prompt(t('motif_correction')); if (!m) return; try { await appel('charge_supprimer', { id, motif: m }); charger(); } catch (x) { setE(msg(x)); } };
+  const supprimer = async (id: number) => { const m = await demander(t('motif_correction')); if (!m) return; try { await appel('charge_supprimer', { id, motif: m }); charger(); } catch (x) { setE(msg(x)); } };
   return (
     <div className="graphe">
       <Erreur texte={e} />

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type EtatSauv, type ResSauv } from '../api';
 import { useT } from '../i18n';
-import { Case, Champ, Erreur, Table, msg } from '../ui';
+import { Case, Champ, Erreur, Table, msg, demander } from '../ui';
 
 const mo = (n: number) => `${(n / 1048576).toFixed(1)} Mo`;
 const quand = (iso?: string | null) => (iso ? iso.slice(0, 16).replace('T', ' ') : '—');
@@ -55,7 +55,7 @@ export default function Sauvegarde() {
     if (r.erreur) setE(r.erreur); else setDistantes({ source, liste: r.ok ?? [] });
   };
   const restaurerDistante = async (source: 'ftp' | 'internet', nom: string) => {
-    const phrase = prompt(t('sv2_phrase_q'), '');
+    const phrase = await demander(t('sv2_phrase_q'), '');
     if (phrase === null || !confirm(t('sv_restaurer_q').replace('{f}', nom))) return;
     const r = await window.gc!.sauvegarde.restaurerDistante({ source, nom, phrase: phrase || undefined });
     if (r.erreur) setE(r.erreur);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
 import ImportArticles from './ImportArticles';
-import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule } from '../ui';
+import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule, demander } from '../ui';
 
 export type Article = { id?: number; code: string; designation_fr: string; [k: string]: any };
 type Famille = { id: number; nom_fr: string; parent_id: number | null; commission: number };
@@ -55,7 +55,7 @@ export default function Articles() {
     try { await appel('articles_supprimer', { id: edit.id }); setEdit(null); recharger(); } catch (x) { setE(msg(x)); }
   };
   const nouveau = async (cle: 'famille' | 'marque') => {
-    const nom = prompt(cle === 'famille' ? t('famille') : t('marque'));
+    const nom = await demander(cle === 'famille' ? t('famille') : t('marque'));
     if (!nom) return;
     if (cle === 'famille') { const f = await appel('familles_enregistrer', { nom_fr: nom }); rechF(); set('famille_id', f.id); } else { const m = await appel('marques_enregistrer', { nom }); rechM(); set('marque_id', m.id); }
   };
@@ -198,7 +198,7 @@ function GestionFamilles({ familles, onClose }: { familles: Famille[]; onClose: 
   const [e, setE] = useState('');
   const maj = (id: number, patch: Partial<Famille>) => setListe(liste.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   const sauver = async (f: Famille) => { try { await appel('familles_enregistrer', f); setE(''); } catch (x) { setE(msg(x)); } };
-  const ajouter = async () => { const nom = prompt(t('famille')); if (nom) { try { const f = await appel<Famille>('familles_enregistrer', { nom_fr: nom }); setListe([...liste, f]); } catch (x) { setE(msg(x)); } } };
+  const ajouter = async () => { const nom = await demander(t('famille')); if (nom) { try { const f = await appel<Famille>('familles_enregistrer', { nom_fr: nom }); setListe([...liste, f]); } catch (x) { setE(msg(x)); } } };
   return (
     <Modal large titre={t('familles')} onClose={onClose}>
       <Erreur texte={e} />

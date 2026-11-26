@@ -12,6 +12,7 @@ import { creerReappro } from './reappro.js';
 import { creerAudit, auditerMethodes } from './audit.js';
 import { creerReception } from './reception.js';
 import { creerJournee } from './journee.js';
+import { creerBoutique } from './boutique.js';
 
 export const TYPES = {
   V: { DV: 'Devis', CV: 'Commande', BL: 'Bon de livraison', FA: 'Facture', AV: 'Avoir', TK: 'Ticket de caisse' },
@@ -128,7 +129,7 @@ export function creerApi(db) {
   // ---------- Référentiels génériques ----------
   const TABLES = {
     articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description', 'reference2', 'reference3', 'reference4', 'marque_id', 'poids', 'volume', 'plu', 'vente_vrac', 'cartons_seulement', 'prix_p3', 'prix_p4', 'prix_negociable', 'prix_variables', 'seuil_p3', 'seuil_detail', 'seuil_gros', 'prix_auto', 'stock_critique', 'stock_max', 'suivi_stock', 'taux_dd', 'taux_daps', 'taux_tsc', 'taux_tee', 'multi_lots', 'suivi_serie', 'garantie_mois', 'est_kit', 'provisoire', 'provisoire_le', 'provisoire_par'], requis: ['code', 'designation_fr'], uniques: 'code' },
-    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation', 'groupe_id', 'specialite_id', 'objectif_ca', 'delai_paiement', 'bloquer_apres_jours', 'appeler_avant_jours', 'majoration_marge', 'remise_mode', 'remise_achat', 'inspection', 'resilie', 'modele_facture'], requis: ['code', 'nom_fr'] },
+    tiers: { module: 'tiers', champs: ['code', 'type', 'nom_fr', 'nom_ar', 'adresse', 'ville', 'tel', 'email', 'responsable', 'mf', 'rc', 'ai', 'nis', 'categorie_prix', 'remise', 'solde_max', 'solde_initial', 'exonere_tva', 'bloque', 'observation', 'groupe_id', 'specialite_id', 'objectif_ca', 'delai_paiement', 'bloquer_apres_jours', 'appeler_avant_jours', 'majoration_marge', 'remise_mode', 'remise_achat', 'inspection', 'resilie', 'modele_facture', 'carte'], requis: ['code', 'nom_fr'] },
     familles: { module: 'articles', champs: ['nom_fr', 'nom_ar', 'parent_id', 'commission'], requis: ['nom_fr'] },
     depots: { module: 'stock', champs: ['nom_fr', 'nom_ar', 'adresse'], requis: ['nom_fr'] },
     comptes: { module: 'tresorerie', champs: ['nom_fr', 'nom_ar', 'type', 'solde_initial', 'bloque'], requis: ['nom_fr'] },
@@ -571,12 +572,13 @@ export function creerApi(db) {
   Object.assign(api, creerReappro(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui }));
   Object.assign(api, creerAudit(db, api, { autoriser, q, run, erreur }));
   Object.assign(api, creerAvance(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
+  Object.assign(api, creerBoutique(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
   Object.assign(api, creerJournee(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
   Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
-  const AFFAIRES = /^(documents|reglements|commande|reception|charge|perte|coffre|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|ajouter|declarer|mouvement|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const AFFAIRES = /^(documents|reglements|commande|reception|charge|perte|coffre|inventaire|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
+  const ECRITURES = /(enregistrer|ouvrir|compter|cloturer|importer|ajouter|declarer|mouvement|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {
