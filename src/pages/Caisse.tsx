@@ -601,24 +601,48 @@ function Ticket({ doc, pub }: { doc: any; pub: Pub }) {
   );
 }
 
-/** Produit absent de la base : l'agent le saisit pour continuer la vente ; l'acheteur le retrouvera dans les produits à compléter. */
+type Sim = { id: number; code: string; designation_fr: string; designation_ar?: string; prix_vente: number; stock: number; ressemblance: number };
+
+/** Produit absent de la base : d'abord on cherche s'il n'existe pas déjà (étiquette déchirée, nom mal écrit), sinon on le saisit pour continuer la vente. */
 function ProduitInconnu({ code, onClose, onCree }: { code: string; onClose: () => void; onCree: (a: { id: number }) => void }) {
   const t = useT();
   const [f, setF] = useState({ code_barre: code, designation: '', prix_ttc: '', tva_taux: '19' });
   const [e, setE] = useState('');
+  const [sim, setSim] = useState<Sim[]>([]);
   const [tvas] = useCharge<{ id: number; taux: number }[]>(() => appel('tva_liste'), [], []);
-  const creer = async () => {
-    try { onCree(await appel<{ id: number }>('pos_produit_inconnu', { ...f, prix_ttc: Number(f.prix_ttc), tva_taux: Number(f.tva_taux) })); } catch (x) { setE(msg(x)); }
+  // suggestions au fil de la frappe
+  useEffect(() => {
+    const d = f.designation.trim();
+    if (d.length < 3) { setSim([]); return; }
+    const i = setTimeout(() => { appel<Sim[]>('articles_similaires', { designation: d }).then(setSim).catch(() => undefined); }, 250);
+    return () => clearTimeout(i);
+  }, [f.designation]);
+  const utiliser = async (x: Sim) => {
+    try { const r = await appel<Art[]>('pos_rechercher', { terme: x.code }); onCree((r[0] ?? { id: x.id }) as { id: number }); } catch (err) { setE(msg(err)); }
+  };
+  const creer = async (forcer = false) => {
+    try {
+      const r = await appel<{ cree: boolean; id?: number; similaires?: Sim[] }>('pos_produit_inconnu', { ...f, prix_ttc: Number(f.prix_ttc), tva_taux: Number(f.tva_taux), forcer });
+      if (r.cree && r.id) onCree({ id: r.id }); else setSim(r.similaires ?? []);
+    } catch (x) { setE(msg(x)); }
   };
   return (
     <Modal titre={t('pi_titre')} onClose={onClose}>
       <Erreur texte={e} />
       <p className="doux">{t('pi_aide')}</p>
-      <label className="champ"><span>{t('pi_code')}</span><input dir="ltr" value={f.code_barre} onChange={(ev) => setF({ ...f, code_barre: ev.target.value })} /></label>
       <label className="champ"><span>{t('designation')}</span><input autoFocus value={f.designation} onChange={(ev) => setF({ ...f, designation: ev.target.value })} /></label>
-      <label className="champ"><span>{t('pi_prix')}</span><input type="number" inputMode="decimal" step="any" value={f.prix_ttc} onChange={(ev) => setF({ ...f, prix_ttc: ev.target.value })} onKeyDown={(ev) => ev.key === 'Enter' && creer()} /></label>
+      {sim.length > 0 && (
+        <div className="erreur" role="status">
+          <strong>{t('pi_similaires')}</strong>
+          {sim.map((x) => (
+            <div className="ligne-liste" key={x.id}><span>{x.designation_fr}{x.designation_ar ? ` · ${x.designation_ar}` : ''} — {fmt(x.prix_vente * 1.19)} <small>({t('stock')} {qfmt(x.stock)})</small></span><button className="primaire" onClick={() => utiliser(x)}>{t('pi_utiliser')}</button></div>
+          ))}
+        </div>
+      )}
+      <label className="champ"><span>{t('pi_code')}</span><input dir="ltr" value={f.code_barre} onChange={(ev) => setF({ ...f, code_barre: ev.target.value })} /></label>
+      <label className="champ"><span>{t('pi_prix')}</span><input type="number" inputMode="decimal" step="any" value={f.prix_ttc} onChange={(ev) => setF({ ...f, prix_ttc: ev.target.value })} onKeyDown={(ev) => ev.key === 'Enter' && creer(sim.length > 0)} /></label>
       <label className="champ"><span>{t('tva')} %</span><select value={f.tva_taux} onChange={(ev) => setF({ ...f, tva_taux: ev.target.value })}>{(tvas.length ? tvas : [{ id: 0, taux: 19 }]).map((x) => <option key={x.id} value={x.taux}>{x.taux}</option>)}</select></label>
-      <div className="pied"><button onClick={onClose}>{t('annuler')}</button><button className="primaire gros" disabled={!f.designation.trim() || !(Number(f.prix_ttc) > 0)} onClick={creer}>{t('pi_ajouter')}</button></div>
+      <div className="pied"><button onClick={onClose}>{t('annuler')}</button><button className="primaire gros" disabled={!f.designation.trim() || !(Number(f.prix_ttc) > 0)} onClick={() => creer(sim.length > 0)}>{sim.length > 0 ? t('pi_creer_quand_meme') : t('pi_ajouter')}</button></div>
     </Modal>
   );
 }

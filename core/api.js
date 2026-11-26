@@ -568,7 +568,7 @@ export function creerApi(db) {
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
   const AFFAIRES = /^(documents|reglements|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|produit_inconnu|completer|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const ECRITURES = /(enregistrer|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {

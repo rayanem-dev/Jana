@@ -69,6 +69,7 @@ test('produit inconnu saisi en caisse : vendable aussitôt, stock négatif accep
   const cai = api.login({ login: 'cai', mdp: 'abcd12' }); const ach = api.login({ login: 'ach', mdp: 'abcd12' });
   api.pos_ouvrir({ fond: 0 }, cai);
   const p = api.pos_produit_inconnu({ code_barre: '6139999000099', designation: 'Gâteau maison', prix_ttc: 119, tva_taux: 19 }, cai);
+  assert.equal(p.cree, true);
   assert.equal(db.prepare('SELECT prix_vente, provisoire FROM articles WHERE id = ?').get(p.id).prix_vente, 100);
   assert.throws(() => api.pos_produit_inconnu({ code_barre: '6139999000099', designation: 'Doublon', prix_ttc: 10 }, cai), /existe déjà/);
   const v = api.pos_valider_ticket({ lignes: [{ article_id: p.id, qte: 2 }], paiements: [{ mode: 'E', montant: 300 }] }, cai);
@@ -83,4 +84,32 @@ test('produit inconnu saisi en caisse : vendable aussitôt, stock négatif accep
   api.documents_valider({ id: api.documents_enregistrer({ type: 'BR', tiers_id: f1.id, lignes: [{ article_id: p.id, qte: 10, prix_ht: 60, tva_taux: 19 }] }, ach).id }, ach);
   assert.equal(api.stock_etat({}, admin).find((x) => x.code === '6139999000099').qte, 8, 'réception 10 − 2 déjà vendus');
   assert.throws(() => api.article_completer({ id: p.id, designation_fr: 'x' }, ach), /introuvable/);
+});
+
+test('étiquette déchirée : le produit inconnu ressemble à un article existant → proposé, pas dupliqué ; sinon fusion par l\'acheteur', () => {
+  const { db, api, admin, art, f1 } = prepare();
+  const lait = art('LAIT1', 0, { designation_fr: 'Lait demi-écrémé 1 L Candia', designation_ar: 'حليب نصف دسم', code_barre: '6130001110001' });
+  api.users_enregistrer({ login: 'cai', mdp: 'abcd12', nom: 'C', role: 'caissier' }, admin);
+  const cai = api.login({ login: 'cai', mdp: 'abcd12' });
+  api.pos_ouvrir({ fond: 0 }, cai);
+  api.documents_valider({ id: api.documents_enregistrer({ type: 'BR', tiers_id: f1.id, lignes: [{ article_id: lait.id, qte: 20, prix_ht: 80, tva_taux: 19 }] }, admin).id }, admin);
+  // 1. l'agent tape le nom approximatif : Jana propose l'article existant au lieu de créer un doublon
+  const r = api.pos_produit_inconnu({ designation: 'lait demi 1L candia', prix_ttc: 119 }, cai);
+  assert.equal(r.cree, false); assert.equal(r.similaires[0].code, 'LAIT1');
+  assert.equal(api.articles_similaires({ designation: 'Candia lait' }, cai)[0].code, 'LAIT1');
+  assert.equal(api.articles_similaires({ designation: 'Pneu tracteur' }, cai).length, 0, 'rien de ressemblant : création normale');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM articles WHERE provisoire = 1").get().n, 0, 'rien n\'a été créé');
+  // 2. l'agent insiste (c'est un autre produit) : créé, vendu, puis l'acheteur constate le doublon et fusionne
+  const p = api.pos_produit_inconnu({ designation: 'lait demi 1L candia', prix_ttc: 119, forcer: true, code_barre: '6130001119999' }, cai);
+  assert.equal(p.cree, true);
+  api.pos_valider_ticket({ lignes: [{ article_id: p.id, qte: 3 }], paiements: [{ mode: 'E', montant: 400 }] }, cai);
+  const stock = (code) => api.stock_etat({}, admin).find((x) => x.code === code)?.qte;
+  assert.equal(stock('LAIT1'), 20, 'avant fusion : le vrai produit n\'a pas vu ses 3 ventes');
+  const f = api.article_fusionner({ source_id: p.id, cible_id: lait.id }, admin);
+  assert.equal(f.lignes, 1);
+  assert.equal(stock('LAIT1'), 17, 'après fusion : le stock est corrigé (20 − 3)');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM articles WHERE id = ?').get(p.id).n, 0, 'la fiche provisoire a disparu');
+  assert.equal(db.prepare("SELECT article_id FROM codes_barres WHERE code = '6130001119999'").get().article_id, lait.id, 'l\'étiquette lue en caisse retrouvera le vrai article');
+  assert.throws(() => api.article_fusionner({ source_id: lait.id, cible_id: lait.id }, admin), /autre article/);
+  assert.throws(() => api.article_fusionner({ source_id: lait.id, cible_id: p.id }, admin), /introuvable/, 'on ne fusionne que des produits provisoires');
 });

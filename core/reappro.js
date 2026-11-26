@@ -54,8 +54,30 @@ export function creerReappro(db, api, o) {
   const interne = (user) => ({ id: user.id, login: user.login, role: 'admin' });
   const coutDe = (a) => (a.dernier_prix_achat > 0 ? a.dernier_prix_achat : a.cmp > 0 ? a.cmp : a.prix_achat);
 
+  // ----- Garde-fou contre les doublons : un produit « inconnu » existe peut-être déjà (étiquette déchirée, nom mal écrit) -----
+  const normaliser = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f\u064b-\u065f]/g, '')
+    .toLowerCase().replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^a-z0-9\u0600-\u06ff ]/g, ' ');
+  const jetons = (x) => [...new Set(normaliser(x).split(/\s+/).filter((t) => t.length >= 3))];
+  /** Articles existants dont la désignation ressemble à `designation` (jetons communs), les plus proches d'abord. */
+  function similaires(designation, exclureId = 0) {
+    const J = jetons(designation);
+    if (!J.length) return [];
+    const rows = q("SELECT id, code, code_barre, designation_fr, designation_ar, prix_vente, provisoire, COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS stock FROM articles a WHERE actif = 1 AND code <> 'DIVERS' AND id <> ?", exclureId);
+    return rows.map((r) => {
+      const K = new Set([...jetons(r.designation_fr), ...jetons(r.designation_ar)]);
+      const communs = J.filter((j) => K.has(j) || [...K].some((k) => k.length >= 4 && j.length >= 4 && (k.startsWith(j) || j.startsWith(k)))).length;
+      return { ...r, score: communs / Math.min(J.length, Math.max(1, K.size)) };
+    }).filter((r) => r.score >= 0.5 && !r.provisoire).sort((a, b) => b.score - a.score).slice(0, 6);
+  }
+
   return {
-    /** Tableau des alertes : tout ce qui est sous le seuil, avec son état. */
+    /** Articles qui ressemblent à une désignation (caisse : avant de créer un produit ; acheteur : avant de compléter). */
+    articles_similaires({ designation, id = 0 }, user) {
+      autoriser(user, 'accueil');
+      return similaires(designation, Number(id) || 0).map(({ score, ...a }) => ({ ...a, ressemblance: Math.round(score * 100) }));
+    },
+
+    /** Alertes de stock : tout ce qui est sous le seuil, avec son état. */
     reappro_instance(_a, user) {
       autoriser(user, 'achats');
       const l = alertes();
@@ -100,7 +122,7 @@ export function creerReappro(db, api, o) {
 
     // ---------- Produits inconnus saisis en caisse ----------
     /** Caisse : article provisoire créé à la volée (code-barres inconnu), vendable tout de suite, à compléter par l'acheteur. */
-    pos_produit_inconnu({ code_barre = '', designation, prix_ttc, tva_taux = 19 }, user) {
+    pos_produit_inconnu({ code_barre = '', designation, prix_ttc, tva_taux = 19, forcer = false }, user) {
       autoriser(user, 'caisse', true);
       if (params().pos_produit_inconnu === '0' && user.role !== 'admin') erreur('Création de produit en caisse non autorisée');
       const des = String(designation || '').trim();
@@ -112,10 +134,12 @@ export function creerReappro(db, api, o) {
         const ex = un('SELECT id FROM articles WHERE code_barre = ? OR code = ?', cb, cb);
         if (ex) erreur('Ce code-barres existe déjà : cherchez-le dans la liste');
       }
+      // Un produit qui ressemble à un article existant n'est créé qu'après confirmation : on évite la fiche fantôme et le stock faussé.
+      if (!forcer) { const sim = similaires(des); if (sim.length) return { cree: false, similaires: sim.map(({ score, ...a }) => ({ ...a, ressemblance: Math.round(score * 100) })) }; }
       const tva = un('SELECT id, taux FROM tva WHERE taux = ?', num(tva_taux)) || un('SELECT id, taux FROM tva ORDER BY taux DESC LIMIT 1');
       const code = cb || `PROV${Date.now().toString(36).toUpperCase()}`;
       const a = api.articles_enregistrer({ code, code_barre: cb || undefined, designation_fr: des, tva_id: tva.id, prix_vente: arrondi2(ttc / (1 + tva.taux / 100)), provisoire: 1, provisoire_le: aujourdhui(), provisoire_par: user.login }, interne(user));
-      return { id: a.id, code, designation_fr: des };
+      return { cree: true, id: a.id, code, designation_fr: des };
     },
 
     /** Acheteur : produits créés en caisse, avec les ventes déjà faites, à compléter. */
@@ -126,6 +150,31 @@ export function creerReappro(db, api, o) {
           COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS stock
         FROM articles a WHERE a.provisoire = 1 ORDER BY a.provisoire_le DESC, a.id DESC`);
     },
+    /**
+     * Fusionne un produit provisoire dans l'article réel qu'il double : ses ventes et son stock passent sur l'article réel
+     * (le stock se corrige), son code-barres devient un code secondaire de l'article réel, la fiche provisoire disparaît.
+     */
+    article_fusionner({ source_id, cible_id }, user) {
+      autoriser(user, 'achats', true);
+      if (Number(source_id) === Number(cible_id)) erreur('Choisissez un autre article');
+      const src = un('SELECT * FROM articles WHERE id = ? AND provisoire = 1', source_id);
+      if (!src) erreur('Produit provisoire introuvable');
+      const cib = un('SELECT * FROM articles WHERE id = ? AND provisoire = 0', cible_id);
+      if (!cib) erreur('Article cible introuvable (ou lui-même provisoire)');
+      return transaction(db, () => {
+        const lignes = run('UPDATE lignes SET article_id = ? WHERE article_id = ?', cib.id, src.id).changes;
+        const mouvements = run('UPDATE stock_mouvements SET article_id = ? WHERE article_id = ?', cib.id, src.id).changes;
+        const cb = src.code_barre || (/^\d{6,14}$/.test(src.code) ? src.code : '');
+        run('UPDATE articles SET code = ?, code_barre = NULL WHERE id = ?', `FUSION-${src.id}-${Date.now()}`, src.id);   // libère le code-barres avant de le réaffecter
+        if (cb) {
+          if (!cib.code_barre) run('UPDATE articles SET code_barre = ? WHERE id = ?', cb, cib.id);
+          else if (!un('SELECT 1 AS x FROM codes_barres WHERE code = ?', cb)) run('INSERT INTO codes_barres (article_id, code, qte, libelle) VALUES (?,?,1,?)', cib.id, cb, 'fusion produit provisoire');
+        }
+        run('DELETE FROM articles WHERE id = ?', src.id);
+        return { ok: true, lignes, mouvements, cible: cib.designation_fr };
+      });
+    },
+
     /** L'acheteur complète la fiche (désignations, famille, prix d'achat…) : le produit devient un article normal. */
     article_completer({ id, ...champs }, user) {
       autoriser(user, 'achats', true);
