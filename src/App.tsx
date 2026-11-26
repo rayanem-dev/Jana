@@ -62,9 +62,19 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
   const essai = useEssai();
   const [mdp, setMdp] = useState('');
   const [e, setE] = useState('');
+  const [info, setInfo] = useState('');
   const entrer = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    try { onUser(await appel<User>('login', { login, mdp })); } catch (x) { setE(msg(x)); }
+    try { onUser(await appel<User>('login', { login, mdp })); } catch (x) {
+      // demo / demo : ouvre la démonstration (base fictive en mémoire, sans toucher aux vraies données), comme dans l'assistant
+      if (login.trim().toLowerCase() === 'demo' && mdp === 'demo' && !essai && dem?.role !== 'poste' && window.gc?.licence) {
+        setE('');
+        const r = await window.gc.licence.compte({ identifiant: 'demo', mdp: 'demo' });
+        if (r.demo) { setInfo(t('ac_redemarrage')); return; }
+        setE(r.erreur || msg(x)); return;
+      }
+      setE(msg(x));
+    }
   };
   return (
     <div className="connexion">
@@ -74,6 +84,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
         <p className="slogan">{t('slogan')}</p>
         {essai && <><CompteARebours reste={essai.reste} licenceDemo={essai.licenceDemo} /><p className="doux petit">{t('essai_acces')}</p></>}
         <Erreur texte={e} />
+        {info && <p className="doux">{info}</p>}
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
         <button className="primaire" type="submit">{t('connexion')}</button>
