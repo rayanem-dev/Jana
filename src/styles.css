@@ -236,3 +236,14 @@ label.case { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 label.case span { font-size: 13px; color: var(--texte); }
 .ligne-materiel { display: flex; gap: 10px; align-items: flex-end; }
 .ligne-materiel .champ { flex: 1; }
+
+.langue-accueil { display: flex; gap: 6px; justify-content: center; }
+.langue-accueil button { padding: 4px 12px; font-size: 12px; border-radius: 14px; background: transparent; }
+.langue-accueil button.actif { background: var(--accent); color: var(--accent-t); border-color: var(--accent); }
+label.bouton { display: inline-block; cursor: pointer; border: 1px solid var(--bord); background: var(--carte); border-radius: 6px; padding: 7px 14px; }
+.carte.catalogue { display: grid; gap: 8px; margin-bottom: 10px; }
+.carte.catalogue p { margin: 0; }
+
+.mapping { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; }
+.options-import { display: grid; gap: 6px; margin: 10px 0; }
+textarea.zone-collage { width: 100%; min-height: 96px; margin-top: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }

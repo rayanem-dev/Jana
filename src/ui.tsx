@@ -79,3 +79,7 @@ export function Onglets({ liste, actif, onChange }: { liste: { cle: string; titr
 export const Case = ({ valeur, onChange, label }: { valeur: unknown; onChange: (v: number) => void; label: string }) => (
   <label className="case"><input type="checkbox" checked={!!valeur} onChange={(e) => onChange(e.target.checked ? 1 : 0)} /><span>{label}</span></label>
 );
+
+/** Désignation d'une ligne dans la langue de l'interface (le texte libre saisi à la main reste tel quel). */
+export const nomLigne = (l: { designation?: string; article_designation_fr?: string; article_designation_ar?: string; designation_ar?: string }, langue: string) =>
+  langue === 'ar' ? (l.designation_ar || (l.article_designation_ar && l.designation === l.article_designation_fr ? l.article_designation_ar : l.designation)) : l.designation;

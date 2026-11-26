@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel, type Demarrage, type Serveur } from './api';
 import { useT } from './i18n';
+import CatalogueDemarrage from './CatalogueDemarrage';
 import { Erreur, msg } from './ui';
+import { useLangue } from './i18n';
 
 type User = { id: number; login: string; nom?: string; role: string };
 
@@ -18,12 +20,25 @@ const normaliser = (a: string) => {
 };
 
 /** Premier démarrage : choix du rôle de ce PC, création du magasin ou recherche du serveur. */
+/** Choix de la langue de l'interface (français / arabe), disponible dès l'écran d'accueil. */
+export function SelecteurLangue() {
+  const { langue, setLangue } = useLangue();
+  return (
+    <div className="langue-accueil" role="group" aria-label="Langue / اللغة">
+      <button type="button" className={langue === 'fr' ? 'actif' : ''} onClick={() => setLangue('fr')}>Français</button>
+      <button type="button" className={langue === 'ar' ? 'actif' : ''} onClick={() => setLangue('ar')}>العربية</button>
+    </div>
+  );
+}
+
 export default function Assistant({ dem, onUser, onPoste }: { dem: Demarrage; onUser: (u: User) => void; onPoste: () => void }) {
   const t = useT();
-  const [etape, setEtape] = useState<'role' | 'admin' | 'poste'>(dem.role === 'principal' ? 'admin' : 'role');
+  const [etape, setEtape] = useState<'role' | 'admin' | 'poste' | 'catalogue'>(dem.role === 'principal' ? 'admin' : 'role');
+  const [cree, setCree] = useState<User | null>(null);
   return (
     <div className="connexion">
       <div className="assistant">
+        <SelecteurLangue />
         <Marque grand />
         <h1>{t('as_bienvenue')}</h1>
         {etape === 'role' && (
@@ -33,7 +48,13 @@ export default function Assistant({ dem, onUser, onPoste }: { dem: Demarrage; on
             <button className="choix" onClick={() => setEtape('poste')}><strong>{t('as_poste')}</strong><span>{t('as_poste_d')}</span></button>
           </>
         )}
-        {etape === 'admin' && <Principal dem={dem} onUser={onUser} onRetour={dem.role ? undefined : () => setEtape('role')} />}
+        {etape === 'admin' && <Principal dem={dem} onUser={(u) => { setCree(u); setEtape('catalogue'); }} onRetour={dem.role ? undefined : () => setEtape('role')} />}
+        {etape === 'catalogue' && cree && (
+          <>
+            <p className="doux">{t('cat_assistant')}</p>
+            <CatalogueDemarrage onFait={() => onUser(cree)} sous={<button type="button" onClick={() => onUser(cree)}>{t('cat_plus_tard')}</button>} />
+          </>
+        )}
         {etape === 'poste' && <Poste onPoste={onPoste} onRetour={() => setEtape('role')} />}
       </div>
     </div>

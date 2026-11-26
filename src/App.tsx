@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel, type Demarrage } from './api';
-import Assistant, { Marque, MiseAJour } from './Assistant';
+import Assistant, { Marque, MiseAJour, SelecteurLangue } from './Assistant';
 import Bandeau, { CompteARebours, useEssai } from './Bandeau';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
@@ -69,6 +69,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
   return (
     <div className="connexion">
       <form onSubmit={entrer}>
+        <SelecteurLangue />
         <Marque grand />
         <p className="slogan">{t('slogan')}</p>
         {essai && <><CompteARebours reste={essai.reste} /><p className="doux petit">{t('essai_acces')}</p></>}

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { appel, type Materiel } from '../api';
 import { afficher, imprimerPage, imprimerTicket, lireMateriel, ouvrirTiroir } from '../materiel';
 import { useLangue, useT } from '../i18n';
-import { Erreur, Modal, fmt, msg, qfmt, useCharge, useModule } from '../ui';
+import { Erreur, Modal, fmt, msg, nomLigne, qfmt, useCharge, useModule } from '../ui';
 
 type Art = { id: number; code: string; designation_fr: string; designation_ar?: string; famille_id: number | null; unite: string; prix_ht: number; tva_taux: number; stock: number; suivi_serie?: number; qte_defaut?: number };
 type Panier = { article_id: number; qte: number; prix_ht?: number; series?: string; manuel?: { designation: string; prix_ttc: number; tva_taux: number } };
@@ -564,6 +564,7 @@ function Cloture({ session, onClose, onFait, onImprimer }: { session: Bilan; onC
 /** Ticket 80 mm (ou rapport de caisse). N'apparaît qu'à l'impression. */
 function Ticket({ doc, pub }: { doc: any; pub: Pub }) {
   const t = useT();
+  const { langue } = useLangue();
   if (doc.rapport) {
     const b: Bilan = doc.rapport;
     return (
@@ -585,7 +586,7 @@ function Ticket({ doc, pub }: { doc: any; pub: Pub }) {
       {pub.societe_nis && <div>{t('nis')} : {pub.societe_nis}</div>}<hr />
       <div>{doc.ref} — {doc.date} {String(doc.cree_le ?? '').slice(11, 16)}</div><hr />
       {doc.lignes.map((l: any, i: number) => (
-        <div key={i}><div>{l.designation}</div><div className="lg"><span>{qfmt(l.qte)} × {fmt(l.prix_ht * (1 + l.tva_taux / 100))}</span><span>{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 + l.tva_taux / 100))}</span></div></div>
+        <div key={i}><div>{nomLigne(l, langue)}</div><div className="lg"><span>{qfmt(l.qte)} × {fmt(l.prix_ht * (1 + l.tva_taux / 100))}</span><span>{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 + l.tva_taux / 100))}</span></div></div>
       ))}
       <hr />
       <div className="lg fort"><span>{t('total_ttc')}</span><span>{fmt(doc.net_a_payer)} {pub.devise}</span></div>

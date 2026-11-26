@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { appel, estBureau } from '../api';
 import { enLettres, nomDoc, useLangue, useT } from '../i18n';
-import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, useCharge, useModule } from '../ui';
+import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, useCharge, useModule } from '../ui';
 import type { Article } from './Articles';
 import type { Tiers } from './Tiers';
 
 type Dom = 'V' | 'A';
-type L = { article_id: number; article_code?: string; designation?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; lot_numero?: string; lot_dlc?: string; lot_id?: number | null; series?: string | null };
+type L = { article_id: number; article_code?: string; designation?: string; article_designation_fr?: string; article_designation_ar?: string; qte: number; prix_ht: number; remise_pct: number; tva_taux: number; lot_numero?: string; lot_dlc?: string; lot_id?: number | null; series?: string | null };
 type Doc = {
   id?: number; domaine: Dom; type: string; ref?: string; date: string; tiers_id: number | ''; depot_id: number; statut?: string; remise_pct: number; timbre_actif: number;
   observation?: string; num_bon_cmd?: string; lignes: L[]; total_ht?: number; total_remise?: number; total_tva?: number; timbre?: number; net_a_payer?: number; regle?: number; reste?: number;
@@ -206,19 +206,19 @@ function Impression({ d, p, cible, tot, modele, poids }: { d: Doc; p: P; cible?:
         <div><h1>{p.societe_nom}</h1><div>{p.societe_adresse}</div><div>{p.societe_tel}</div>
           <div>{[ident(t('nif'), p.societe_mf), ident(t('rc'), p.societe_rc), ident(t('ai'), p.societe_ai), ident(t('nis'), p.societe_nis)].filter(Boolean).join(' — ')}</div></div>
         <div><h1>{nomDoc(d.domaine, d.type, langue)} {d.ref}</h1><div>{t('date')} : {d.date}</div>
-          <div><strong>{d.tiers_nom ?? cible?.nom_fr}</strong></div><div>{d.tiers_adresse ?? cible?.adresse}</div>
+          <div><strong>{langue === 'ar' && d.tiers_nom_ar ? d.tiers_nom_ar : (d.tiers_nom ?? cible?.nom_fr)}</strong></div><div>{d.tiers_adresse ?? cible?.adresse}</div>
           <div>{[ident(t('nif'), d.tiers_mf), ident(t('rc'), d.tiers_rc), ident(t('nis'), d.tiers_nis)].filter(Boolean).join(' — ')}</div></div>
       </div>
       {modele === 2 ? (
         <table>
           <thead><tr><th>{t('designation')}</th><th className="num">{t('qte')}</th><th className="num">{t('prix_ht')} {t('tva')}</th><th className="num">{t('montant')}</th></tr></thead>
-          <tbody>{d.lignes.map((l, i) => <tr key={i}><td>{l.designation}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht * (1 + l.tva_taux / 100))}</td><td className="num">{fmt(ttc(l))}</td></tr>)}</tbody>
+          <tbody>{d.lignes.map((l, i) => <tr key={i}><td>{nomLigne(l, langue)}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht * (1 + l.tva_taux / 100))}</td><td className="num">{fmt(ttc(l))}</td></tr>)}</tbody>
         </table>
       ) : (
         <table>
           <thead><tr><th>{t('code')}</th><th>{t('designation')}</th><th className="num">{t('qte')}</th><th className="num">{t('prix_ht')}</th><th className="num">{t('remise')}</th><th className="num">{t('tva')} %</th>{modele === 3 && <th className="num">{t('poids')}</th>}<th className="num">{t('montant_ht')}</th></tr></thead>
           <tbody>{d.lignes.map((l, i) => (
-            <tr key={i}><td>{l.article_code}</td><td>{l.designation}{l.lot_numero ? ` (${t('lot')} ${l.lot_numero})` : ''}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht)}</td><td className="num">{l.remise_pct || ''}</td><td className="num">{l.tva_taux}</td>{modele === 3 && <td className="num">{fmt((poids.get(l.article_id) || 0) * l.qte, 3)}</td>}<td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td></tr>
+            <tr key={i}><td>{l.article_code}</td><td>{nomLigne(l, langue)}{l.lot_numero ? ` (${t('lot')} ${l.lot_numero})` : ''}</td><td className="num">{l.qte}</td><td className="num">{fmt(l.prix_ht)}</td><td className="num">{l.remise_pct || ''}</td><td className="num">{l.tva_taux}</td>{modele === 3 && <td className="num">{fmt((poids.get(l.article_id) || 0) * l.qte, 3)}</td>}<td className="num">{fmt(l.qte * l.prix_ht * (1 - l.remise_pct / 100))}</td></tr>
           ))}</tbody>
         </table>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
+import ImportArticles from './ImportArticles';
 import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useModule } from '../ui';
 
 export type Article = { id?: number; code: string; designation_fr: string; [k: string]: any };
@@ -16,6 +17,7 @@ export default function Articles() {
   const lots = useModule('lots'); const series = useModule('series'); const kits = useModule('kits'); const imp = useModule('import');
   const [rech, setRech] = useState('');
   const [liste, recharger, err] = useCharge<Article[]>(() => appel('articles_liste', { recherche: rech }), [rech], []);
+  const [importer, setImport] = useState(false);
   const [familles, rechF] = useCharge<Famille[]>(() => appel('familles_liste'), [], []);
   const [marques, rechM] = useCharge<{ id: number; nom: string }[]>(() => appel('marques_liste'), [], []);
   const [tvas] = useCharge<{ id: number; libelle: string }[]>(() => appel('tva_liste'), [], []);
@@ -65,7 +67,7 @@ export default function Articles() {
       <div className="entete">
         <h1>{t('articles')}</h1>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin"><button onClick={() => setGererFamilles(true)}>{t('familles')}</button><button className="primaire" onClick={() => ouvrir(vide())}>+ {t('nouveau')}</button></div>
+        <div className="fin"><button onClick={() => setImport(true)}>{t('imp_titre')}</button><button onClick={() => setGererFamilles(true)}>{t('familles')}</button><button className="primaire" onClick={() => ouvrir(vide())}>+ {t('nouveau')}</button></div>
       </div>
       <Erreur texte={err} />
       <Table<Article> lignes={liste} onClick={ouvrir} cols={[
@@ -184,6 +186,7 @@ export default function Articles() {
           </div>
         </Modal>
       )}
+      {importer && <ImportArticles onClose={() => setImport(false)} onFait={() => { recharger(); rechF(); }} />}
       {gererFamilles && <GestionFamilles familles={familles} onClose={() => { setGererFamilles(false); rechF(); }} />}
     </>
   );
