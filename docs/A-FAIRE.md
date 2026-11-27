@@ -26,6 +26,7 @@
 2. **Stock** : export (inclus dans le point 1), **Réapprovisionnement** à refondre en un écran « À commander » dans Achats (sélecteur de fournisseur par ligne) : voir « Demandes du 27/11 ». *(Le transfert entre dépôts à multisélection est fait : voir « Fait le 27/11 » plus bas.)*
 3. Défauts de petits écrans et **version mobile** (gérant : tableau de bord ; inventaire par caméra) : plus tard.
 4. Double validation des grosses opérations (optionnelle).
+4bis. **Règles de connexion et d'activation à refaire** (décidées le 27/11, **pas encore codées**) : lecture seule dès le début sans licence, un seul chemin d'activation (compte + mot de passe), vérification 1 fois/jour, tolérance 7 jours. Voir `docs/REGLES-LICENCE.md` (points ouverts à trancher avant de coder).
 5. **Validation sur Windows réel** par le propriétaire (scanner, désinstallation avec question « supprimer mes données ? », sauvegarde Internet, impression, mises à jour automatiques) et corrections qui en découlent.
 6. Migration depuis Intellix / Cirta / TechPOS / Logicom : attend des échantillons de bases du propriétaire.
 
