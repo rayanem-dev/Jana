@@ -40,5 +40,7 @@ Personne n'utilise Jana sans avoir soit une licence activée, soit ouvert la dé
 - Forme exacte de la liste blanche des méthodes autorisées en état verrouillé.
 - Comment le bouton « Essayer la démonstration » déclenche la session démo (aujourd'hui : `demo` / `demo` via `licence_compte`, relancement de l'application).
 
-## Question ouverte pour le propriétaire
-- **Installations existantes encore dans leurs 30 jours d'évaluation** : verrouillées dès la prochaine mise à jour, ou autorisées à finir leur évaluation ? (Recommandation : verrouillage immédiat si aucun client réel n'est encore installé ; sinon un délai court annoncé.)
+## Décisions complémentaires du propriétaire (27/11/2026, soir)
+- **Aucune évaluation, pour personne** : les installations existantes sont verrouillées dès la mise à jour qui contient le verrou. La licence est la seule autorité sur la validité de Jana.
+- **Deux formes de licence**, toutes gérées depuis la page d'administration : **achat direct** (par poste) ou **abonnement** d'une durée (1 mois, 1 an, etc.) selon l'offre commerciale (**pas encore décidée**). Le client n'a qu'un seul logiciel ; l'administration l'active ou le désactive.
+- **Conséquence technique (à traiter plus tard, quand l'offre sera décidée)** : le noyau sait déjà gérer une licence sans date de fin (`expire` facultatif dans `core/licence.js`), mais le service exige aujourd'hui une date de fin (colonne `licences.expire` obligatoire, offres avec `duree_jours` toujours renseigné). Un « achat direct » demande donc une petite évolution du service (`service/`, qui se **déploie seul** à chaque modification de ce dossier). Hors périmètre de ce verrou : en attendant, un achat direct se représente par une date de fin très lointaine.

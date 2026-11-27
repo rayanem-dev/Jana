@@ -27,6 +27,11 @@
 3. Défauts de petits écrans et **version mobile** (gérant : tableau de bord ; inventaire par caméra) : plus tard.
 4. Double validation des grosses opérations (optionnelle).
 4bis. **Règles de connexion et d'activation à refaire** (décidées le 27/11, **pas encore codées**) : lecture seule dès le début sans licence, un seul chemin d'activation (compte + mot de passe), vérification 1 fois/jour, tolérance 7 jours. Voir `docs/REGLES-LICENCE.md` (points ouverts à trancher avant de coder).
+4ter. **Demandes du 27/11 (soir), à traiter dans cet ordre** :
+   - **a. Verrou de licence** (conception : `docs/superpowers/specs/2026-11-27-verrou-licence-design.md`, en attente d'approbation) : sans licence activée, pas d'accès (activation par compte ou démo de 20 min) ; aucune évaluation pour personne.
+   - **b. Version et mise à jour sur la page de démarrage** : la version s'affiche déjà (fait) ; **reste** à afficher « Mise à jour disponible : vX » sur la page de démarrage. Programmer ou appliquer la mise à jour : déjà dans Paramètres → Mises à jour.
+   - **c. Afficheur de prix sur les postes** : un bouton (icône) dans le logiciel qui ouvre en **plein écran** le vérificateur de prix déjà existant (`/prix`, `public/prix.html`, route `/prix-api` du serveur local), connecté au serveur, qui n'affiche que le prix après scan d'un code-barres. À préciser : comment quitter le plein écran sur un poste de caisse (code, utilisateur autorisé ou Échap).
+   - **d. Offres commerciales** (achat direct par poste, abonnements 1 mois / 1 an…) : pas encore décidées ; tout se gère dans l'administration. Le service devra accepter une licence **sans date de fin** (aujourd'hui `expire` obligatoire).
 5. **Validation sur Windows réel** par le propriétaire (scanner, désinstallation avec question « supprimer mes données ? », sauvegarde Internet, impression, mises à jour automatiques) et corrections qui en découlent.
 6. Migration depuis Intellix / Cirta / TechPOS / Logicom : attend des échantillons de bases du propriétaire.
 
