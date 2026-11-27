@@ -9,6 +9,8 @@ final class Admin
     {
         $d = Service::lire($corps);
         if ($route === 'login' && $methode === 'POST') return self::login($d, $ip);
+        // Publication automatique (atelier GitHub Actions) : jeton dédié, jamais le mot de passe administrateur ; voir publierCi().
+        if ($route === 'versions/publier-ci' && $methode === 'POST') return self::publierCi($q, $e, $corps);
         self::exiger($e);
 
         switch (true) {
@@ -146,13 +148,31 @@ final class Admin
         }
         return Service::json(['identifiant' => 'essai-complet', 'mdp' => $mdp, 'note' => $mdp ? 'Notez ce mot de passe : il ne sera plus affiché.' : 'Compte déjà créé (mot de passe inchangé : modifiez-le dans Clients).']);
     }
-    /** Publication d'une version : l'installateur est reçu, son empreinte calculée, puis signée avec la clé secrète. */
-    private static function publier(array $q, string $corps): array
+    /** Publication d'une version depuis l'administration (humain, session X-Admin) : le propriétaire choisit le canal. */
+    private static function publier(array $q, string $corps): array { return self::enregistrerVersion($q, $corps, null); }
+
+    /**
+     * Publication automatique depuis l'atelier GitHub Actions, après un installateur fabriqué et testé sur Windows
+     * (voir .github/workflows/build-windows.yml). Authentification par un jeton dédié (réglage PUBLICATION_JETON),
+     * jamais le mot de passe administrateur. Le canal est **toujours forcé à « pilote »** : un client « stable »
+     * (donc tout vrai client, sauf ceux volontairement mis au pilote) ne reçoit jamais une version publiée ainsi ;
+     * le propriétaire reste seul à décider, dans l'administration, quand une version passe en stable.
+     */
+    private static function publierCi(array $q, array $e, string $corps): array
+    {
+        $jeton = (string) Config::get('PUBLICATION_JETON', '');
+        $recu = (string) ($e['x-publication'] ?? '');
+        if ($jeton === '' || $recu === '' || !hash_equals($jeton, $recu)) throw new ErreurService('Jeton de publication invalide', 401);
+        return self::enregistrerVersion($q, $corps, 'pilote');
+    }
+
+    /** Commun aux deux publications ci-dessus : installateur reçu, empreinte calculée, puis signée avec la clé secrète. */
+    private static function enregistrerVersion(array $q, string $corps, ?string $canalForce): array
     {
         $v = (string) ($q['version'] ?? '');
         if (!preg_match('/^\d+\.\d+\.\d+$/', $v)) throw new ErreurService('Version invalide (ex. 0.5.0)', 400);
         if ($corps === '') throw new ErreurService('Fichier vide', 400);
-        $canal = ($q['canal'] ?? 'stable') === 'pilote' ? 'pilote' : 'stable';
+        $canal = $canalForce ?? (($q['canal'] ?? 'stable') === 'pilote' ? 'pilote' : 'stable');
         $dir = Config::stockage() . '/versions'; if (!is_dir($dir)) mkdir($dir, 0700, true);
         $nom = "Jana-Setup-$v.exe"; file_put_contents("$dir/$nom", $corps, LOCK_EX);
         $sha = hash('sha256', $corps);

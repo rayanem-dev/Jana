@@ -33,3 +33,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release/Jana-Setup-*.exe
+      # Dépôt automatique dans l'administration (jana.jawladev.com), canal « pilote » UNIQUEMENT : le service force ce
+      # canal lui-même (service/src/Admin.php → publierCi), même si la commande ci-dessous demandait autre chose.
+      # Un vrai client (canal stable) ne reçoit donc jamais cette version sans que le propriétaire la fasse passer
+      # en stable depuis l'administration, après l'avoir testée sur un Windows réel.
+      - name: Déposer l'installateur dans l'administration (canal pilote)
+        shell: bash
+        env:
+          JETON: ${{ secrets.PUBLICATION_JETON }}
+        run: |
+          if [ -z "$JETON" ]; then
+            echo "PUBLICATION_JETON absent des secrets du dépôt : dépôt automatique ignoré (voir docs/SERVICE.md)."
+            exit 0
+          fi
+          NOTES="$(git log -1 --format=%s | tr -d '\r')"
+          curl -sS -f -X POST \
+            "https://jana.jawladev.com/api/admin/versions/publier-ci?version=${{ steps.v.outputs.n }}&canal=pilote&notes=$(node -e "console.log(encodeURIComponent(process.argv[1]))" "$NOTES")" \
+            -H "X-Publication: $JETON" \
+            --data-binary @"release/Jana-Setup-${{ steps.v.outputs.n }}.exe"

@@ -5,6 +5,7 @@ name: Déployer le service Jana (jana.jawladev.com)
 #   DB_HOST, DB_NAME, DB_USER, DB_PASSWORD              (base MySQL)
 #   LICENCE_CLE_SECRETE                                 (clé secrète Ed25519 produite par outils/licence-cles.mjs)
 #   ADMIN_HASH                                          (empreinte du mot de passe admin : php -r "echo password_hash('...', PASSWORD_DEFAULT);")
+#   PUBLICATION_JETON                                     (dépôt automatique des installateurs par build-windows.yml, canal pilote uniquement ; valeur longue et aléatoire)
 on:
   push:
     branches: [main]
@@ -29,8 +30,9 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           LICENCE_CLE_SECRETE: ${{ secrets.LICENCE_CLE_SECRETE }}
           ADMIN_HASH: ${{ secrets.ADMIN_HASH }}
+          PUBLICATION_JETON: ${{ secrets.PUBLICATION_JETON }}
         run: |
-          php -r '$c=["DB_HOST"=>getenv("DB_HOST"),"DB_NAME"=>getenv("DB_NAME"),"DB_USER"=>getenv("DB_USER"),"DB_PASSWORD"=>getenv("DB_PASSWORD"),"LICENCE_CLE_SECRETE"=>getenv("LICENCE_CLE_SECRETE"),"ADMIN_HASH"=>getenv("ADMIN_HASH"),"URL_PUBLIQUE"=>"https://jana.jawladev.com"]; file_put_contents("service/config.php","<?php\nreturn ".var_export($c,true).";\n");'
+          php -r '$c=["DB_HOST"=>getenv("DB_HOST"),"DB_NAME"=>getenv("DB_NAME"),"DB_USER"=>getenv("DB_USER"),"DB_PASSWORD"=>getenv("DB_PASSWORD"),"LICENCE_CLE_SECRETE"=>getenv("LICENCE_CLE_SECRETE"),"ADMIN_HASH"=>getenv("ADMIN_HASH"),"PUBLICATION_JETON"=>getenv("PUBLICATION_JETON"),"URL_PUBLIQUE"=>"https://jana.jawladev.com"]; file_put_contents("service/config.php","<?php\nreturn ".var_export($c,true).";\n");'
       - name: Envoi FTPS (sans les tests)
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:

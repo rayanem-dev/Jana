@@ -9,7 +9,7 @@ function verifier(string $nom, bool $cond, string $detail = ''): void { global $
 function appel(string $m, string $c, array $q = [], array $h = [], $corps = '', string $ip = '10.0.0.1'): array { $b = is_array($corps) ? json_encode($corps) : $corps; [$code, $en, $r] = Service::traiter($m, $c, $q, $h, $b, $ip); return ['code' => $code, 'corps' => $r, 'en' => $en]; }
 
 $stock = sys_get_temp_dir() . '/jana-service-' . bin2hex(random_bytes(4)); mkdir($stock);
-Config::charger(['DB_DSN' => 'sqlite::memory:', 'LICENCE_CLE_SECRETE' => getenv('LICENCE_CLE_SECRETE'), 'ADMIN_HASH' => password_hash('admin-secret', PASSWORD_DEFAULT), 'STOCKAGE' => $stock, 'URL_PUBLIQUE' => 'https://jana.test']);
+Config::charger(['DB_DSN' => 'sqlite::memory:', 'LICENCE_CLE_SECRETE' => getenv('LICENCE_CLE_SECRETE'), 'ADMIN_HASH' => password_hash('admin-secret', PASSWORD_DEFAULT), 'PUBLICATION_JETON' => 'jeton-ci-test', 'STOCKAGE' => $stock, 'URL_PUBLIQUE' => 'https://jana.test']);
 Db::migrer();
 echo "Administration\n";
 verifier('route admin sans session refusée', appel('GET', '/admin/clients')['code'] === 401);
@@ -111,6 +111,15 @@ verifier('téléchargement sans licence refusé', appel('GET', '/maj/telecharger
 $pil = appel('POST', '/admin/licences', [], $A, ['client_id' => $cl['corps']['id'], 'places' => 2, 'canal' => 'pilote', 'expire' => '2031-01-01']);
 $tp = Jeton::signer(Service::charge(Db::un('SELECT * FROM licences WHERE id = ?', [$pil['corps']['id']]), 'Pilote', $m1));
 verifier('un client pilote reçoit la bêta', appel('GET', '/maj', ['version' => '0.5.0', 'canal' => 'pilote'], ['Authorization' => 'Bearer ' . $tp])['corps']['version'] === '0.6.0');
+echo "Publication automatique (atelier GitHub Actions)\n";
+$installCi = random_bytes(800);
+verifier('sans jeton : refusé', appel('POST', '/admin/versions/publier-ci', ['version' => '0.7.0'], [], $installCi)['code'] === 401);
+verifier('mauvais jeton : refusé', appel('POST', '/admin/versions/publier-ci', ['version' => '0.7.0'], ['X-Publication' => 'faux'], $installCi)['code'] === 401);
+$pci = appel('POST', '/admin/versions/publier-ci', ['version' => '0.7.0', 'canal' => 'stable', 'notes' => 'CI'], ['X-Publication' => 'jeton-ci-test'], $installCi);
+verifier('bon jeton : publiée', $pci['code'] === 200 && $pci['corps']['sha256'] === hash('sha256', $installCi));
+verifier('canal toujours forcé à pilote, même si « stable » demandé', $pci['corps']['canal'] === 'pilote');
+verifier('un client stable ne reçoit jamais une version publiée par ce chemin', appel('GET', '/maj', ['version' => '0.6.0'], $H)['corps'] === []);
+
 $f = appel('POST', '/admin/fictif', [], $A);
 verifier('client fictif « essai complet » créé (offre la plus grande, canal pilote)', $f['code'] === 200 && strlen($f['corps']['mdp'] ?? '') === 12);
 $fa = appel('POST', '/licence/activer', [], [], ['identifiant' => 'essai-complet', 'mdp' => $f['corps']['mdp'], 'machine' => 'm-fictif']);
