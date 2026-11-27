@@ -13,7 +13,7 @@
     "test": "node --test test/core.test.js test/caisse.test.js test/gestion.test.js test/controle.test.js test/avance.test.js test/serveur.test.js test/installation.test.js test/postes.test.js test/sauvegarde.test.js test/materiel.test.js test/licence.test.js test/demo.test.js test/horsligne.test.js test/import.test.js test/reappro.test.js test/reception.test.js test/sauvegarde-distante.test.js test/maj.test.js test/journee.test.js test/boutique.test.js test/analyse.test.js test/profils.test.js",
     "serveur": "node server/http.js",
     "electron": "npm run build && electron .",
-    "dist": "npm run build && node scripts/integrite.mjs && electron-builder --win --x64 --publish never",
+    "dist": "npm run build && node scripts/obscurcir.mjs && electron-builder --win --x64 --publish never",
     "dist:essai": "node scripts/build-essai.mjs"
   },
   "dependencies": {
@@ -28,6 +28,7 @@
     "electron": "^39.0.0",
     "electron-builder": "^26.0.0",
     "ftp-srv": "^4.6.3",
+    "javascript-obfuscator": "^5.11.0",
     "typescript": "^5.6.0",
     "vite": "^7.0.0"
   },
@@ -39,11 +40,13 @@
       "buildResources": "build"
     },
     "files": [
-      "dist/**",
-      "electron/**",
-      "core/**",
-      "server/*.js",
-      "package.json"
+      {
+        "from": "build-obf",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
       "target": [
