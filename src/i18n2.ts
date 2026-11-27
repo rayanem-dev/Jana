@@ -358,4 +358,5 @@ export const D2: Record<string, E> = {
   tr_choisir_depots: t('Choisissez deux dépôts différents.', 'اختر مخزنين مختلفين.'), tr_aucune_selection: t('Cochez au moins un article.', 'حدّد منتجًا واحدًا على الأقل.'),
   tr_bon: t('Bon de transfert', 'سند تحويل'), tr_de: t('De', 'من'), tr_vers: t('Vers', 'إلى'), tr_fait: t('Transfert effectué', 'تم التحويل'),
   tr_signature_envoi: t('Expéditeur', 'المرسل'), tr_signature_reception: t('Réceptionnaire', 'المستلم'),
+  version: t('Version', 'الإصدار'),
 };

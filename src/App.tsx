@@ -97,6 +97,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
         <label className="champ"><span>{t('login')}</span><input value={login} onChange={(ev) => setLogin(ev.target.value)} autoFocus autoComplete="username" /></label>
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
         <button className="primaire" type="submit">{t('connexion')}</button>
+        <p className="doux petit version">{t('version')} {dem?.version || __APP_VERSION__}</p>
         {dem?.role === 'poste' && dem.etat && !dem.etat.joignable && <Erreur texte={dem.etat.erreur || ''} />}
         {dem?.role === 'poste' && (
           <p className="doux petit">{t('as_serveur')} : <code>{dem.serveur}</code>{' '}
