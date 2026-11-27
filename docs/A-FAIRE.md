@@ -1,3 +1,36 @@
+# PASSATION : où on en est et quoi faire ensuite
+
+> À lire en premier par toute nouvelle session (autre compte Claude ou GitHub). Ce fichier est la mémoire du projet : l'état, les consignes du propriétaire et le reste à faire, par priorité. Le mettre à jour à chaque fin de session.
+
+## Le projet
+**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.6.0**.
+- `core/` : noyau métier testé (aucune règle de calcul seulement dans l'interface). `src/` : interface. `electron/` : application de bureau, réseau multi-postes, licence, sauvegardes, mises à jour. `server/` : API réseau. `service/` : **service en ligne** `https://jana.jawladev.com` (PHP + MySQL : licences, démonstration, mises à jour, sauvegardes Internet, administration `/admin`).
+- Lire aussi : `REPRISE.md` (état général), `docs/SERVICE.md` (service en ligne), `docs/CONTRAT-LICENCE.md` (licences, mises à jour, sauvegarde Internet), `docs/FEUILLE-DE-ROUTE.md`.
+
+## Consignes du propriétaire (à respecter)
+- **Répondre et écrire les commits en français.** Messages de commit terminés par les lignes d'attribution demandées par l'environnement.
+- **Une seule branche (`main`), un seul build à la fin.** Pendant une phase « on note les bugs », **ne rien pousser** tant que le propriétaire ne l'a pas dit ; il valide en disant « go / nouvelle version / pousse ». Le build Windows part à chaque modification du code de l'application (pas pour `service/`, `docs/`, `*.md`), l'artefact s'appelle `Jana-Setup_<version>` ; le service se déploie tout seul à chaque modification de `service/`.
+- **Aucun secret dans le dépôt ni dans la conversation** (mots de passe, clés). Les secrets sont dans GitHub → Settings → Secrets (noms : `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`, `FTP_DIR`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `LICENCE_CLE_SECRETE`, `ADMIN_HASH`). La clé publique de licence est dans `core/cle-publique.js` (non secrète).
+- Ne pas committer de données clients réelles ; ne pas modifier ni casser les archives d'origine (`*.rar`, `*.zip`, `*.sapz`) ; ne pas chercher à contourner le chiffrement de l'archive AMIRA ; pas de signature de code pour l'instant.
+- Le propriétaire teste sur **Windows réel** et envoie des captures : ce qui n'est pas vérifiable ici (impression, tiroir-caisse, scanner, pare-feu, installation, mises à jour silencieuses) doit être dit honnêtement, jamais déclaré « fait ».
+- Les crédits du propriétaire sont limités : proposer des petits lots sûrs, tester avant de pousser, expliquer simplement (pas de jargon).
+
+## Méthode de travail
+- Tests : `npm test` (≈125 tests du noyau), `npx tsc --noEmit`, `npm run build` ; service : `LICENCE_CLE_SECRETE=<clé de test> php service/tests/run.php` (53 contrôles). Parcours réel : application Electron sous `xvfb-run` pilotée par Playwright (`connectOverCDP`), mode d'essai via `electron/mode.json` (`{"mode":"essai"}` ; **remettre `{"mode":"normal"}` après**).
+- Textes : tout texte visible existe en français **et** en arabe (`src/i18n.ts`, `src/i18n2.ts`) ; vérifier qu'aucune clé ne manque.
+- Droits : `core/profils.js` (accès par menu, droits, plafonds, dépôts), les appels de l'interface passent par `api._exposer` qui masque les prix d'achat selon le droit `voir_prix_achat`.
+- Les méthodes dont le nom commence par `_` ne sont jamais exposées par le réseau ni par l'interface.
+
+## Reste à faire, par priorité (le détail et les décisions sont plus bas)
+1. **Export Excel et PDF partout** + **centre de rapports** (catalogue complet : ventes, achats, stock, crédit, finances, caisse, contrôle, comptabilité) : voir « Principe d'export et centre de rapports ».
+2. **Stock** : export (inclus dans le point 1), **Réapprovisionnement** à refondre en un écran « À commander » dans Achats (sélecteur de fournisseur par ligne), **transfert entre dépôts** à multisélection avec quantités préremplies : voir « Demandes du 27/11 ».
+3. Défauts de petits écrans et **version mobile** (gérant : tableau de bord ; inventaire par caméra) : plus tard.
+4. Double validation des grosses opérations (optionnelle).
+5. **Validation sur Windows réel** par le propriétaire (scanner, désinstallation avec question « supprimer mes données ? », sauvegarde Internet, impression, mises à jour automatiques) et corrections qui en découlent.
+6. Migration depuis Intellix / Cirta / TechPOS / Logicom : attend des échantillons de bases du propriétaire.
+
+---
+
 # Liste à regrouper (bugs et demandes) : on code tout ensemble, puis un seul push
 
 ## Fait dans la version 0.6.0 (26/11/2026)
@@ -63,3 +96,24 @@ Automatique : **0 erreur JavaScript, 0 appel refusé, 0 clé de traduction manqu
 - Limites de la simulation : pas de matériel (scanner, imprimante, afficheur), pas de réseau multi-postes, pas de Windows réel.
 
 - (en attente des autres retours de la 0.5.1)
+
+---
+## Demandes du 27/11/2026 (version suivante, rien n'est poussé)
+1. **Export PDF et Excel dans chaque état du Stock** (et plus largement dans chaque liste et rapport) : bouton « Exporter (Excel) » et « Imprimer / PDF » sur Stock (état, réapprovisionnement, alertes, inventaire, numéros de série), mouvements d'un article, et les autres listes (articles, tiers, documents, trésorerie). Réutiliser `exporterCsv` et l'impression de `src/pages/Analyses.tsx` (à sortir dans un composant commun `BarreExport`).
+2. **Réapprovisionnement** (Stock → Réapprovisionnement) : écran peu clair. L'erreur « Choisissez un fournisseur pour chaque article à commander » vient de la colonne Fournisseur, en lecture seule (« — » quand l'article n'a pas de fournisseur principal) : impossible de la corriger sur place. À faire : un **sélecteur de fournisseur par ligne** (rempli d'office avec le fournisseur du dernier achat ou le principal), message d'erreur qui nomme l'article concerné, et **regrouper avec Achats** : ces commandes passent déjà par Achats (elles créent des commandes fournisseur), donc fusionner Stock → Réapprovisionnement, Stock → Alertes de stock et la bannière d'Achats en un seul écran « À commander » dans Achats, avec bouton « Créer les commandes » (une par fournisseur, à valider dans Achats).
+3. **Transfert entre dépôts** (fiche article → Transfert) : (a) **multisélection** : transférer plusieurs articles d'un coup (écran « Transfert de stock » : dépôt source, dépôt destination, liste d'articles cochés avec quantités) ; (b) **quantité préremplie avec le stock disponible** du dépôt source (aujourd'hui 0 par défaut, d'où l'erreur « Quantité invalide ») ; (c) bouton Valider désactivé tant que la quantité n'est pas valide, message clair (« Stock insuffisant : 16 disponibles ») ; (d) un seul bon de transfert imprimable/exportable pour l'ensemble.
+
+---
+## Principe d'export et centre de rapports (demande du 27/11/2026)
+**Règle générale : tout état, toute liste et tout rapport de Jana propose « Exporter (Excel) » et « Exporter (PDF) ».** Un seul composant commun (`BarreExport`) et un moteur de rapports générique (définition = titre, filtres, colonnes, requête du noyau, totaux, graphique éventuel) pour ne pas recoder chaque état. PDF réel produit par Electron (`printToPDF`) avec en-tête société, période, utilisateur, date et pied de page ; Excel (.xlsx natif, en plus du CSV) avec totaux. Chaque rapport : filtres période / dépôt / utilisateur, tri, totaux, droits de visibilité (marges, prix d'achat, CA) respectés. Page **Rapports = centre de rapports** : recherche, catégories, favoris, derniers rapports ouverts.
+
+### Catalogue à réaliser (proposition, à valider)
+**Ventes** : journal des ventes ; par jour / semaine / mois / année ; par article, famille, marque, client, représentant, vendeur-caissier, dépôt, mode de paiement, heure ; comparaison de deux périodes ; palmarès (meilleurs et pires) ; marge par article, famille, client, vendeur ; remises accordées ; retours et avoirs ; annulations ; ventes à crédit non encaissées ; promotions utilisées ; panier moyen ; ventes jamais facturées.
+**Achats** : par fournisseur, article, famille, période ; commandes en cours et en retard ; réceptions et écarts (manquants, excédents, hors commande) ; évolution des prix d'achat par article et fournisseur ; achats comparés aux ventes ; factures fournisseurs à payer.
+**Stock (entrées / sorties)** : état valorisé par dépôt et famille ; fiche de stock d'un article (carte) ; mouvements d'entrées et de sorties par article, dépôt, période ; transferts entre dépôts ; pertes et casses ; écarts d'inventaire ; rotation et couverture en jours ; produits dormants ; ruptures et stocks sous seuil ; stocks négatifs ; péremptions (DLC) ; numéros de série et garanties ; analyse ABC (Pareto) ; valeur immobilisée.
+**Crédit et tiers** : balance clients et fournisseurs ; balance âgée ; relevé de compte d'un tiers ; créances en retard ; échéancier ; clients à relancer ; plafonds de crédit dépassés ; historique des règlements ; fiche client (achats, produits préférés, points de fidélité).
+**Finances et trésorerie** : journal de caisse ; **recettes** (encaissements) par mode et par période ; **dépenses** (charges) par type ; coffre ; flux de trésorerie (entrées et sorties) ; solde par compte ; règlements clients et fournisseurs ; chèques à encaisser ; **résultat** simplifié (CA − coût d'achat − charges) par période ; TVA collectée et déductible (déclaration G50) ; droit de timbre.
+**Caisse** : état Z ; **par vendeur / caissier** (ventes, tickets, panier moyen, remises, annulations, écarts) ; sessions de caisse ; écarts de caisse ; ventes par mode de paiement ; retours ; ouvertures du tiroir.
+**Contrôle** : journal d'audit ; activité par utilisateur ; opérations sensibles (prix modifié, remise élevée, annulation, suppression) ; connexions échouées ; accès par profil.
+**Comptabilité** : export comptable (existe) ; journaux des ventes et des achats ; grand livre des tiers ; états annuels.
+**Listes à exporter aussi** : articles, familles, tiers, documents (ventes, achats), mouvements, utilisateurs, étiquettes, inventaires.
