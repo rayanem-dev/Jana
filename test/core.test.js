@@ -115,6 +115,27 @@ test('inventaire et transfert entre dépôts', () => {
   assert.throws(() => api.stock_transferer({ article_id: art.id, depot_source: 1, depot_dest: d2.id, qte: 50 }, admin), /insuffisant/);
 });
 
+test('transfert de plusieurs articles en un seul bon', () => {
+  const { api, admin, art } = prepare();
+  const d2 = api.depots_enregistrer({ nom_fr: 'Dépôt 2' }, admin);
+  const art2 = api.articles_enregistrer({ code: 'T2', designation_fr: 'Second article', unite: 'u', prix_vente: 10, prix_achat: 5 }, admin);
+  api.stock_ajuster({ article_id: art.id, depot_id: 1, qte_reelle: 16 }, admin);
+  api.stock_ajuster({ article_id: art2.id, depot_id: 1, qte_reelle: 4 }, admin);
+  const bon = api.stock_transferer_lot({ depot_source: 1, depot_dest: d2.id, lignes: [{ article_id: art.id, qte: 16 }, { article_id: art2.id, qte: 3 }] }, admin);
+  assert.equal(bon.lignes.length, 2);
+  assert.equal(bon.dest_nom, 'Dépôt 2');
+  assert.equal(api.stock_etat({ depot_id: 1 }, admin).find((x) => x.id === art.id).qte, 0);
+  assert.equal(api.stock_etat({ depot_id: d2.id }, admin).find((x) => x.id === art2.id).qte, 3);
+  // Tout ou rien : une ligne refusée n'écrit aucun mouvement, et le message nomme l'article et le stock disponible.
+  assert.throws(() => api.stock_transferer_lot({ depot_source: d2.id, depot_dest: 1, lignes: [{ article_id: art2.id, qte: 1 }, { article_id: art.id, qte: 99 }] }, admin), /Stock insuffisant pour .* : 16 disponibles/);
+  assert.equal(api.stock_etat({ depot_id: d2.id }, admin).find((x) => x.id === art2.id).qte, 3);
+  // Une même fiche saisie deux fois est contrôlée sur le total ; quantité nulle, lot vide et dépôts identiques refusés.
+  assert.throws(() => api.stock_transferer_lot({ depot_source: d2.id, depot_dest: 1, lignes: [{ article_id: art2.id, qte: 2 }, { article_id: art2.id, qte: 2 }] }, admin), /insuffisant/);
+  assert.throws(() => api.stock_transferer_lot({ depot_source: d2.id, depot_dest: 1, lignes: [{ article_id: art2.id, qte: 0 }] }, admin), /Quantité invalide/);
+  assert.throws(() => api.stock_transferer_lot({ depot_source: d2.id, depot_dest: 1, lignes: [] }, admin), /Aucun article/);
+  assert.throws(() => api.stock_transferer_lot({ depot_source: 1, depot_dest: 1, lignes: [{ article_id: art.id, qte: 1 }] }, admin), /identiques/);
+});
+
 test('tableau de bord', () => {
   const { api, admin, art, client, fourn } = prepare();
   const jour = new Date().toISOString().slice(0, 10);

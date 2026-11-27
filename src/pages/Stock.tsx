@@ -1,5 +1,6 @@
 import { AlertesStock } from './AchatsAlertes';
 import Inventaire from './Inventaire';
+import Transfert from './Transfert';
 import { useState } from 'react';
 import { appel } from '../api';
 import { useT } from '../i18n';
@@ -14,7 +15,7 @@ export default function Stock() {
   const t = useT();
   const lots = useModule('lots'); const series = useModule('series');
   const [onglet, setOnglet] = useState('etat');
-  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, { cle: 'alertes', titre: t('al_titre') }, { cle: 'inventaire', titre: t('inv_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
+  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, { cle: 'alertes', titre: t('al_titre') }, { cle: 'inventaire', titre: t('inv_titre') }, { cle: 'transfert', titre: t('tr_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
   void lots;
   return (
     <>
@@ -24,6 +25,7 @@ export default function Stock() {
       {onglet === 'reappro' && <Reappro />}
       {onglet === 'alertes' && <AlertesStock />}
       {onglet === 'inventaire' && <Inventaire />}
+      {onglet === 'transfert' && <Transfert />}
       {onglet === 'series' && <Series />}
     </>
   );
@@ -42,12 +44,20 @@ function Etat() {
   const [reel, setReel] = useState(0);
   const [vers, setVers] = useState<number | ''>('');
   const [qte, setQte] = useState(0);
+  const [dispo, setDispo] = useState(0); // stock de l'article dans le dépôt source (celui du filtre, sinon le premier)
   const valeur = liste.reduce((s, x) => s + x.valeur, 0);
-  const ouvrir = async (s: S) => { setSel(s); setReel(s.qte); setE(''); setMvts(await appel('stock_mouvements', { article_id: s.id })); };
-  const refresh = async () => { recharger(); if (sel) setMvts(await appel('stock_mouvements', { article_id: sel.id })); };
   const depotCourant = Number(depot || depots[0]?.id || 1);
+  const ouvrir = async (s: S) => {
+    setSel(s); setReel(s.qte); setE(''); setVers('');
+    // La quantité à transférer est préremplie avec le stock disponible du dépôt source.
+    const d = (await appel<S[]>('stock_etat', { depot_id: depotCourant, recherche: s.code })).find((x) => x.id === s.id)?.qte ?? 0;
+    setDispo(d); setQte(d);
+    setMvts(await appel('stock_mouvements', { article_id: s.id }));
+  };
+  const refresh = async () => { recharger(); if (sel) setMvts(await appel('stock_mouvements', { article_id: sel.id })); };
   const ajuster = async () => { try { await appel('stock_ajuster', { article_id: sel!.id, depot_id: depotCourant, qte_reelle: reel }); await refresh(); setE(''); } catch (x) { setE(msg(x)); } };
-  const transferer = async () => { try { await appel('stock_transferer', { article_id: sel!.id, depot_source: depotCourant, depot_dest: vers, qte }); await refresh(); setE(''); } catch (x) { setE(msg(x)); } };
+  const transferer = async () => { try { await appel('stock_transferer', { article_id: sel!.id, depot_source: depotCourant, depot_dest: vers, qte }); await refresh(); setE(''); setDispo(dispo - qte); setQte(Math.max(0, dispo - qte)); } catch (x) { setE(msg(x)); } };
+  const pbTransfert = !(qte > 0) ? t('tr_invalide') : qte > dispo + 1e-9 ? t('tr_insuffisant').replace('{n}', qfmt(dispo)) : '';
   const nouveauDepot = async () => { const n = await demander(t('depot')); if (n) { await appel('depots_enregistrer', { nom_fr: n }); rechD(); } };
   return (
     <>
@@ -75,8 +85,9 @@ function Etat() {
               <div style={{ display: 'flex', gap: 6 }}>
                 <select value={vers} onChange={(ev) => setVers(ev.target.value ? Number(ev.target.value) : '')}><option value="" />{depots.filter((d) => d.id !== depotCourant).map((d) => <option key={d.id} value={d.id}>{d.nom_fr}</option>)}</select>
                 <input type="number" step="any" style={{ width: 90 }} value={qte} onChange={(ev) => setQte(Number(ev.target.value))} aria-label={t('qte')} />
-                <button onClick={transferer} disabled={!vers}>{t('valider')}</button>
+                <button onClick={transferer} disabled={!vers || !!pbTransfert}>{t('valider')}</button>
               </div>
+              {pbTransfert && <div className="neg" role="alert">{pbTransfert}</div>}
             </Champ>
           </div>
           <Table<Mv> lignes={mvts} cols={[

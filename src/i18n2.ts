@@ -349,4 +349,13 @@ export const D2: Record<string, E> = {
   sv_depart_restaurer: t('Restaurer mes données', 'استرجاع بياناتي'),
   sv_depart_nouveau: t('Démarrer un magasin vide', 'بدء متجر فارغ'),
   sv_depart_encours: t('Restauration en cours : Jana redémarre…', 'جارٍ الاستعادة: يُعاد تشغيل جنى…'),
+  // Transfert de stock entre dépôts (plusieurs articles, un seul bon)
+  tr_titre: t('Transfert entre dépôts', 'تحويل بين المخازن'), tr_source: t('Dépôt source', 'مخزن المصدر'), tr_dest: t('Dépôt destination', 'مخزن الوجهة'),
+  tr_choisir: t('Choisir…', 'اختر…'), tr_dispo: t('Disponible', 'المتوفر'), tr_a_transferer: t('À transférer', 'الكمية المحوّلة'),
+  tr_tout_cocher: t('Tout cocher', 'تحديد الكل'), tr_tout_decocher: t('Tout décocher', 'إلغاء التحديد'), tr_aucun_stock: t('Aucun article en stock dans ce dépôt.', 'لا يوجد منتج في مخزون هذا المخزن.'),
+  tr_resume: t('{n} article(s) sélectionné(s)', '{n} منتج(ات) محدد(ة)'), tr_valider: t('Valider le transfert', 'تأكيد التحويل'),
+  tr_insuffisant: t('Stock insuffisant : {n} disponibles', 'المخزون غير كافٍ: {n} متوفر'), tr_invalide: t('Quantité invalide', 'كمية غير صالحة'),
+  tr_choisir_depots: t('Choisissez deux dépôts différents.', 'اختر مخزنين مختلفين.'), tr_aucune_selection: t('Cochez au moins un article.', 'حدّد منتجًا واحدًا على الأقل.'),
+  tr_bon: t('Bon de transfert', 'سند تحويل'), tr_de: t('De', 'من'), tr_vers: t('Vers', 'إلى'), tr_fait: t('Transfert effectué', 'تم التحويل'),
+  tr_signature_envoi: t('Expéditeur', 'المرسل'), tr_signature_reception: t('Réceptionnaire', 'المستلم'),
 };

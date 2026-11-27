@@ -129,6 +129,39 @@ export function creerApi(db) {
     return r.s;
   }
 
+  /**
+   * Transfert de plusieurs articles d'un dépôt à un autre, en un seul bon.
+   * Tout ou rien : si une ligne est refusée (quantité invalide, stock insuffisant), aucun mouvement n'est écrit.
+   * Retourne les données du bon de transfert (dépôts, date, lignes) pour l'impression ou l'export.
+   */
+  function transfererLot(depot_source, depot_dest, lignes) {
+    const src = Number(depot_source); const dst = Number(depot_dest);
+    if (!src || !dst) erreur('Choisissez le dépôt source et le dépôt destination');
+    if (src === dst) erreur('Dépôts identiques');
+    // Une même fiche article saisie deux fois est regroupée : le stock est contrôlé sur le total demandé.
+    const demande = new Map();
+    for (const l of lignes ?? []) demande.set(Number(l.article_id), (demande.get(Number(l.article_id)) ?? 0) + num(l.qte));
+    if (!demande.size) erreur('Aucun article à transférer');
+    const date = aujourdhui();
+    const bon = [];
+    for (const [id, qte] of demande) {
+      const a = un('SELECT id, code, designation_fr, unite FROM articles WHERE id = ?', id);
+      if (!a) erreur('Article introuvable');
+      if (!(qte > 0)) erreur(`Quantité invalide pour « ${a.designation_fr} »`);
+      const dispo = stockDe(id, src);
+      if (dispo < qte) erreur(`Stock insuffisant pour « ${a.designation_fr} » : ${dispo} disponibles`);
+      bon.push({ article_id: id, code: a.code, designation_fr: a.designation_fr, unite: a.unite, qte });
+    }
+    transaction(db, () => {
+      for (const l of bon) {
+        run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)', date, l.article_id, src, -l.qte, 'transfert', 'Transfert sortant');
+        run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)', date, l.article_id, dst, l.qte, 'transfert', 'Transfert entrant');
+      }
+    });
+    const nom = (id) => un('SELECT nom_fr FROM depots WHERE id = ?', id)?.nom_fr ?? '';
+    return { date, depot_source: src, depot_dest: dst, source_nom: nom(src), dest_nom: nom(dst), lignes: bon };
+  }
+
   // ---------- Référentiels génériques ----------
   const TABLES = {
     articles: { module: 'articles', champs: ['code', 'reference', 'code_barre', 'designation_fr', 'designation_ar', 'famille_id', 'tva_id', 'unite', 'prix_achat', 'prix_vente', 'prix_vente_gros', 'seuil_alerte', 'bloque_vente', 'bloque_achat', 'actif', 'description', 'reference2', 'reference3', 'reference4', 'marque_id', 'poids', 'volume', 'plu', 'vente_vrac', 'cartons_seulement', 'prix_p3', 'prix_p4', 'prix_negociable', 'prix_variables', 'seuil_p3', 'seuil_detail', 'seuil_gros', 'prix_auto', 'stock_critique', 'stock_max', 'suivi_stock', 'taux_dd', 'taux_daps', 'taux_tsc', 'taux_tee', 'multi_lots', 'suivi_serie', 'garantie_mois', 'est_kit', 'provisoire', 'provisoire_le', 'provisoire_par'], requis: ['code', 'designation_fr'], uniques: 'code' },
@@ -529,14 +562,13 @@ export function creerApi(db) {
     },
     stock_transferer({ article_id, depot_source, depot_dest, qte }, user) {
       autoriser(user, 'stock', true);
-      if (depot_source === depot_dest) erreur('Dépôts identiques');
-      if (!(num(qte) > 0)) erreur('Quantité invalide');
-      if (stockDe(article_id, depot_source) < num(qte)) erreur('Stock insuffisant dans le dépôt source');
-      transaction(db, () => {
-        run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)', aujourdhui(), article_id, depot_source, -num(qte), 'transfert', 'Transfert sortant');
-        run('INSERT INTO stock_mouvements (date, article_id, depot_id, qte, source, note) VALUES (?,?,?,?,?,?)', aujourdhui(), article_id, depot_dest, num(qte), 'transfert', 'Transfert entrant');
-      });
+      transfererLot(depot_source, depot_dest, [{ article_id, qte }]);
       return true;
+    },
+    /** Transfert de plusieurs articles en un seul bon (voir transfererLot). */
+    stock_transferer_lot({ depot_source, depot_dest, lignes = [] }, user) {
+      autoriser(user, 'stock', true);
+      return transfererLot(depot_source, depot_dest, lignes);
     },
 
     // ---------- Tableau de bord ----------

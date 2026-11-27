@@ -62,6 +62,7 @@ export function auditerMethodes(db, api, journal) {
     pos_valider_ticket: { action: 'vente_remise', entite: 'ticket', id: (a, r) => r?.document?.id, ref: (a, r) => r?.document?.ref, saute: (a) => !(Number(a.remise_pct) > 0), detail: (a, r) => ({ remise_pct: a.remise_pct, net: r?.document?.net_a_payer }) },
     stock_ajuster: { action: 'stock_ajuste', entite: 'article', id: (a) => a.article_id, detail: (a) => ({ depot: a.depot_id, qte_reelle: a.qte_reelle, note: a.note }) },
     stock_transferer: { action: 'stock_transfere', entite: 'article', id: (a) => a.article_id, detail: (a) => ({ de: a.depot_source, vers: a.depot_dest, qte: a.qte }) },
+    stock_transferer_lot: { action: 'stock_transfere', entite: 'transfert', detail: (a, r) => ({ de: a.depot_source, vers: a.depot_dest, articles: r?.lignes?.length, lignes: (r?.lignes ?? []).map((l) => ({ code: l.code, qte: l.qte })) }) },
     users_enregistrer: { action: 'utilisateur', entite: 'utilisateur', id: (a, r) => r?.id, ref: (a) => a.login, detail: (a) => ({ role: a.role, actif: a.actif, mdp_change: !!a.mdp }) },
     users_changer_mdp: { action: 'mdp_change', entite: 'utilisateur' },
     parametres_ecrire: { action: 'parametres', entite: 'parametres', detail: (a) => ({ cles: Object.keys(a) }) },
