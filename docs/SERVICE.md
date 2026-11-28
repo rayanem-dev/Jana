@@ -25,3 +25,10 @@ LICENCE_CLE_SECRETE="$(contenu du fichier PEM secret)" php service/tests/run.php
 
 ## Sécurité
 Mots de passe hachés (bcrypt), jetons signés Ed25519, limite d'essais par adresse, dossier `stockage/` et `src/` fermés par `.htaccess`, `config.php` jamais versionné, noms de fichiers de sauvegarde strictement validés.
+
+## Envoi de fichiers : toujours en formulaire (multipart), jamais en corps brut
+L'hébergement (pare-feu / ModSecurity) bloque avec une erreur 413 tout envoi de fichier en **corps brut** (`--data-binary`, `body: f` en JavaScript) au-delà d'environ 1 Mo — indépendamment des réglages PHP (`post_max_size` à 200M ici, largement suffisant). Un envoi en **formulaire multipart** (`curl -F`, `FormData` en JavaScript) passe sans problème, quelle que soit la taille.
+
+Trouvé le 27/11/2026 en diagnostiquant l'échec du dépôt automatique des installateurs (atelier GitHub). En creusant, le **même défaut touchait aussi la sauvegarde Internet** (`electron/sauvegarde-distante.js` envoyait le fichier `.jbk` en corps brut) : toute sauvegarde réelle de plus d'1 Mo — donc quasiment toutes en pratique — était rejetée en silence côté hébergement. Corrigé le même jour : `service/public/api/index.php` lit désormais le fichier réellement reçu (`$_FILES['fichier']`) quand l'envoi est en formulaire, et revient au corps brut sinon (JSON, etc.) ; `electron/sauvegarde-distante.js`, le panneau admin (`service/public/admin/index.html`) et l'atelier de build envoient tous désormais en formulaire, champ `fichier`.
+
+**Si un nouvel envoi de fichier est ajouté plus tard** (côté client ou dans l'administration), toujours utiliser un formulaire multipart avec un champ nommé `fichier`, jamais un corps brut.

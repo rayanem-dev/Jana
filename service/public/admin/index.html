@@ -96,7 +96,8 @@ const vues = {
       <div class="carte"><h3>Versions</h3><table><tr><th>Version</th><th>Canal</th><th>Notes</th><th>Taille</th><th>Publiée</th><th></th></tr>${v.map((x) => `<tr><td>${esc(x.version)}</td><td>${esc(x.canal)}</td><td>${esc(x.notes)}</td><td>${(x.taille / 1048576).toFixed(0)} Mo</td><td>${esc(x.publie_le)}</td><td><button class="b" data-id="${x.id}" data-a="${x.actif == 1 ? 0 : 1}">${x.actif == 1 ? 'Retirer' : 'Réactiver'}</button></td></tr>`).join('')}</table></div>`;
     $('#pub').onclick = lier(async () => {
       const f = $('#f').files[0]; if (!f) throw new Error('Choisissez le fichier'); info('Envoi en cours…');
-      const r = await fetch('/api/admin/versions/televerser?' + new URLSearchParams({ version: $('#v').value, canal: $('#c').value, notes: $('#no').value }), { method: 'POST', headers: { 'X-Admin': jeton }, body: f });
+      const fd = new FormData(); fd.append('fichier', f);
+      const r = await fetch('/api/admin/versions/televerser?' + new URLSearchParams({ version: $('#v').value, canal: $('#c').value, notes: $('#no').value }), { method: 'POST', headers: { 'X-Admin': jeton }, body: fd });
       const d = await r.json(); if (!r.ok) throw new Error(d.erreur); info('Publiée : ' + d.version); afficher();
     });
     $('#m').onclick = lier(async (ev) => { const id = ev.target.dataset.id; if (id) { await api('versions/activer', { id: Number(id), actif: ev.target.dataset.a === '1' }); afficher(); } });

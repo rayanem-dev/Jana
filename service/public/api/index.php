@@ -12,7 +12,14 @@ use Jana\{Db, Service};
 header('X-Content-Type-Options: nosniff');
 $chemin = preg_replace('#^.*?/api/#', '/', parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
 $entetes = function_exists('getallheaders') ? getallheaders() : [];
-try { Db::migrer(); [$code, $h, $corps] = Service::traiter($_SERVER['REQUEST_METHOD'] ?? 'GET', $chemin, $_GET, $entetes, file_get_contents('php://input') ?: '', $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'); }
+// Un fichier envoyé en formulaire (multipart, champ « fichier ») passe le pare-feu de l'hébergeur même au-delà
+// de quelques Mo ; un corps brut (--data-binary, body: f) y est bloqué par une limite de sécurité standard (~1 Mo).
+// On lit donc le fichier réellement reçu quand il y en a un, et on revient au corps brut sinon (JSON, etc.).
+$corps = file_get_contents('php://input') ?: '';
+if (!empty($_FILES['fichier']['tmp_name']) && is_uploaded_file($_FILES['fichier']['tmp_name'])) {
+    $corps = file_get_contents($_FILES['fichier']['tmp_name']) ?: '';
+}
+try { Db::migrer(); [$code, $h, $corps] = Service::traiter($_SERVER['REQUEST_METHOD'] ?? 'GET', $chemin, $_GET, $entetes, $corps, $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'); }
 catch (Throwable $e) {
     error_log('[jana] ' . $e->getMessage());
     // Code technique seul (jamais le message : il pourrait contenir identifiant ou adresse de la base).

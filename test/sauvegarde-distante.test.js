@@ -11,6 +11,19 @@ import { envoyerFtp, listerFtp, telechargerFtp, purgerFtp, testerFtp, envoyerInt
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'jana-sd-'));
 
+// envoyerInternet() envoie désormais le fichier en formulaire (multipart), pas en corps brut (voir sauvegarde-distante.js) :
+// un petit décodeur, pour que les serveurs factices ci-dessous retrouvent les octets réels du champ « fichier ».
+function depuisMultipart(req, brut) {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/.exec(req.headers['content-type'] || '');
+  if (!m) return brut;
+  const frontiere = '--' + (m[1] || m[2]);
+  const texte = brut.toString('latin1');
+  for (const p of texte.split(frontiere).slice(1, -1)) {
+    if (/name="fichier"/.test(p)) { const sep = p.indexOf('\r\n\r\n'); return Buffer.from(p.slice(sep + 4, -2), 'latin1'); }
+  }
+  return brut;
+}
+
 test('chiffrement : aller-retour, mauvaise phrase, fichier altéré, phrase trop courte', () => {
   const clair = Buffer.from('base de données Jana '.repeat(5000));
   const c = chiffrer(clair, 'ma phrase secrete');
@@ -68,7 +81,7 @@ test('Internet : espace du client reconnu par sa licence, taille max, copies max
     if (u.pathname.endsWith('/cle')) return json({ cle: 'CLE-DE-LA-LICENCE-0123456789-abcdefghijk' });
     if (u.pathname.endsWith('/etat')) return json({ quota_mo: 100, utilise_mo: 1, copies_max: 2, taille_max_mo: 1 });
     if (u.pathname.endsWith('/liste')) return json([...stock.keys()].map((nom) => ({ nom, taille: stock.get(nom).length })));
-    if (u.pathname.endsWith('/depot')) { const parts = []; for await (const c of req) parts.push(c); stock.set(u.searchParams.get('nom'), Buffer.concat(parts)); return json({ ok: true }); }
+    if (u.pathname.endsWith('/depot')) { const parts = []; for await (const c of req) parts.push(c); stock.set(u.searchParams.get('nom'), depuisMultipart(req, Buffer.concat(parts))); return json({ ok: true }); }
     if (u.pathname.endsWith('/telecharger')) { res.writeHead(200); return res.end(stock.get(u.searchParams.get('nom'))); }
     if (u.pathname.endsWith('/supprimer')) { stock.delete(u.searchParams.get('nom')); return json({ ok: true }); }
     json({ erreur: 'inconnu' }, 404);
@@ -99,7 +112,7 @@ test('Internet : chiffrement automatique par la clé de la licence, sans phrase,
     if (u.pathname.endsWith('/cle')) return json({ cle: 'cle-secrete-de-la-licence-0123456789ABCDEFG' });
     if (u.pathname.endsWith('/etat')) return json({ quota_mo: 100, utilise_mo: 0, copies_max: 1, taille_max_mo: 50 });
     if (u.pathname.endsWith('/liste')) return json([...stock.keys()].map((nom) => ({ nom, taille: stock.get(nom).length, quand: '2026-11-26T00:01:00' })));
-    if (u.pathname.endsWith('/depot')) { const parts = []; for await (const c of req) parts.push(c); stock.clear(); stock.set(u.searchParams.get('nom'), Buffer.concat(parts)); return json({ ok: true }); }   // une seule copie : remplacée
+    if (u.pathname.endsWith('/depot')) { const parts = []; for await (const c of req) parts.push(c); stock.clear(); stock.set(u.searchParams.get('nom'), depuisMultipart(req, Buffer.concat(parts))); return json({ ok: true }); }   // une seule copie : remplacée
     if (u.pathname.endsWith('/telecharger')) { res.writeHead(200); return res.end(stock.get(u.searchParams.get('nom'))); }
     json({ erreur: 'inconnu' }, 404);
   });

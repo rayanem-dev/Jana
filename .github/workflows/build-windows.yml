@@ -47,7 +47,8 @@ jobs:
             exit 0
           fi
           NOTES="$(git log -1 --format=%s | tr -d '\r')"
+          # Envoi en formulaire (multipart) : un corps brut est bloqué par le pare-feu de l'hébergeur au-delà de ~1 Mo.
           curl -sS -f -X POST \
             "https://jana.jawladev.com/api/admin/versions/publier-ci?version=${{ steps.v.outputs.n }}&canal=pilote&notes=$(node -e "console.log(encodeURIComponent(process.argv[1]))" "$NOTES")" \
             -H "X-Publication: $JETON" \
-            --data-binary @"release/Jana-Setup-${{ steps.v.outputs.n }}.exe"
+            -F "fichier=@release/Jana-Setup-${{ steps.v.outputs.n }}.exe"

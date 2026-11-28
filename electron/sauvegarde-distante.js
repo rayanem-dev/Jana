@@ -52,7 +52,12 @@ export async function envoyerInternet(cfg, fichier, nom) {
   const etat = await etatInternet(cfg);
   const taille = fs.statSync(fichier).size;
   if (etat.taille_max_mo && taille > etat.taille_max_mo * 1048576) throw new Error(`Cette sauvegarde (${(taille / 1048576).toFixed(1)} Mo) dépasse l'espace de votre offre (${etat.taille_max_mo} Mo par copie)`);
-  await web(cfg, `depot?nom=${encodeURIComponent(nom)}`, { method: 'POST', body: fs.readFileSync(fichier), headers: { 'Content-Type': 'application/octet-stream' }, delai: 15 * 60e3 });
+  // Envoi en formulaire (multipart), pas en corps brut : au-delà d'environ 1 Mo, un corps brut est bloqué par le
+  // pare-feu de l'hébergeur (indépendamment du quota de l'offre, vérifié ci-dessus). Content-Type laissé à fetch,
+  // qui pose lui-même la frontière multipart.
+  const forme = new FormData();
+  forme.append('fichier', new Blob([fs.readFileSync(fichier)]), nom);
+  await web(cfg, `depot?nom=${encodeURIComponent(nom)}`, { method: 'POST', body: forme, delai: 15 * 60e3 });
   return etat;
 }
 export async function telechargerInternet(cfg, nom, destination) { fs.writeFileSync(destination, Buffer.from(await (await web(cfg, `telecharger?nom=${encodeURIComponent(nom)}`, { delai: 15 * 60e3 })).arrayBuffer())); }
