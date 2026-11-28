@@ -28,6 +28,14 @@ jobs:
             "https://jana.jawladev.com/api/admin/versions/publier-ci?version=0.0.${MO}&canal=pilote&notes=diagnostic-taille" \
             -H "X-Publication: $JETON" \
             --data-binary @essai.bin)
-          echo "Code HTTP : $code"
+          echo "Code HTTP (corps brut) : $code"
           echo "Réponse du serveur :"
           cat reponse.txt || true
+          echo "---"
+          code2=$(curl -sS -o reponse2.txt -w "%{http_code}" -X POST \
+            "https://jana.jawladev.com/api/admin/versions/publier-ci?version=0.0.${MO}&canal=pilote&notes=diagnostic-multipart" \
+            -H "X-Publication: $JETON" \
+            -F "fichier=@essai.bin")
+          echo "Code HTTP (formulaire multipart) : $code2"
+          echo "Réponse du serveur :"
+          cat reponse2.txt || true
