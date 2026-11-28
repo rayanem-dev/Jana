@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { appel, type Demarrage } from './api';
-import Assistant, { Marque, MiseAJour, SelecteurLangue } from './Assistant';
+import Assistant, { Compte, Marque, MiseAJour, SelecteurLangue } from './Assistant';
 import Bandeau, { CompteARebours, useEssai } from './Bandeau';
 import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
@@ -26,7 +26,7 @@ export default function App() {
   const setLangue = (l: Langue) => { setLangueEtat(l); ecrire('gc_langue', l); };
   const setTheme = (x: string) => { setThemeEtat(x); ecrire('gc_theme', x); };
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [phase, setPhase] = useState<'chargement' | 'assistant' | 'maj' | 'connexion'>('chargement');
+  const [phase, setPhase] = useState<'chargement' | 'assistant' | 'maj' | 'verrou' | 'connexion'>('chargement');
   const [dem, setDem] = useState<Demarrage | null>(null);
   // Application de bureau : rôle de ce PC (principal / poste) ; premier démarrage → assistant.
   const demarrer = useCallback(async () => {
@@ -36,6 +36,11 @@ export default function App() {
     if (!d.role) { setPhase('assistant'); return; }
     if (d.role === 'poste' && d.etat?.versionDifferente) { setPhase('maj'); return; }
     if (d.role === 'principal' && !(await appel<{ configure: boolean }>('installation_etat')).configure) { setPhase('assistant'); return; }
+    // PC principal déjà configuré : un PC qui n'a jamais été activé (ou dont le jeton a disparu) est verrouillé dès
+    // le démarrage, sans délai d'évaluation — l'assistant gère déjà ce cas pour une toute nouvelle installation.
+    if (d.role === 'principal') {
+      try { const e = await window.gc.licence.etat(); if (e.protegee && e.etat === 'verrouillee') { setPhase('verrou'); return; } } catch { /* pas de blocage si l'état est indisponible */ }
+    }
     setPhase('connexion');
   }, []);
   useEffect(() => { demarrer().catch(() => setPhase('connexion')); }, [demarrer]);
@@ -49,6 +54,7 @@ export default function App() {
       {phase === 'chargement' ? null
         : phase === 'maj' && dem ? <MiseAJour dem={dem} onChanger={async () => { await window.gc!.changerServeur(); setUser(undefined); void demarrer(); }} />
         : phase === 'assistant' && dem ? <Assistant dem={dem} onUser={(u) => { setUser(u); setPhase('connexion'); void demarrer(); }} onPoste={() => { setUser(undefined); void demarrer(); }} />
+        : phase === 'verrou' ? <Verrou onSuite={() => void demarrer()} />
         : user === undefined ? null
         : user ? <Coque user={user} onSortie={() => setUser(null)} theme={theme} setTheme={setTheme} />
         : <Connexion onUser={setUser} dem={dem} onChanger={() => { setUser(undefined); void demarrer(); }} />}
@@ -82,6 +88,9 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
           if (r.erreur && !demo) { setE(`${msg(x)} — ${r.erreur}`); return; }
         }
       }
+      // Poste connecté à un PC principal verrouillé (jamais activé, ou jeton disparu) : message clair plutôt que
+      // l'erreur brute du noyau, qui parle d'« activer votre compte » — ce qui n'a de sens que sur le principal.
+      if (dem?.role === 'poste' && msg(x).includes('Aucune licence activée')) { setE(t('verrou_poste')); return; }
       setE(msg(x));
     }
   };
@@ -104,6 +113,23 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
             <button type="button" className="lien" onClick={async () => { if (confirm(t('as_changer_q'))) { await window.gc!.changerServeur(); onChanger(); } }}>{t('as_changer')}</button></p>
         )}
       </form>
+    </div>
+  );
+}
+
+// PC principal jamais activé (ou dont le jeton a disparu) : verrouillé dès le démarrage, aucune évaluation gratuite.
+// Même formulaire que l'assistant (compte Jana ou démonstration 20 min) ; onSuite relance le démarrage une fois activé.
+function Verrou({ onSuite }: { onSuite: () => void }) {
+  const t = useT();
+  return (
+    <div className="connexion">
+      <div className="assistant">
+        <SelecteurLangue />
+        <Marque grand />
+        <h1>{t('verrou_titre')}</h1>
+        <p className="doux">{t('verrou_texte')}</p>
+        <Compte onSuite={onSuite} />
+      </div>
     </div>
   );
 }

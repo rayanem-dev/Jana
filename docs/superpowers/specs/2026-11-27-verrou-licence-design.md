@@ -1,6 +1,6 @@
 # Verrou de licence : « pas de licence, pas d'accès » (conception)
 
-Statut : **en attente d'approbation du propriétaire**. Rien n'est codé. Complète `docs/REGLES-LICENCE.md`.
+Statut : **codé et testé (28/11/2026)**. Voir `docs/REGLES-LICENCE.md` section « Fait (28/11) » pour le détail des fichiers modifiés. Contrôle sur Windows réel encore à faire par le propriétaire.
 
 ## Intention
 Personne n'utilise Jana sans avoir soit une licence activée, soit ouvert la démonstration de 20 minutes. Raison supposée (à confirmer) : éviter l'usage gratuit prolongé.

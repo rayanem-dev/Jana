@@ -34,12 +34,12 @@ test('état : active, tolérance, vérification requise, expirée, autre PC, ré
   assert.equal(etatLicence({ ...base, jeton: jeton().slice(0, -4) + 'AAAA' }).etat, 'invalide');
 });
 
-test('essai de 30 jours sans licence, puis blocage ; sans clé publique : non protégée', () => {
-  assert.equal(etatLicence({ ...base, jeton: '' }).etat, 'essai');
-  assert.equal(etatLicence({ ...base, jeton: '' }).jours_restants, 25);
-  const fin = etatLicence({ ...base, jeton: '', premierUsage: t0 - 31 * J });
-  assert.equal(fin.etat, 'non_activee'); assert.equal(fin.bloquee, true);
-  assert.equal(etatLicence({ ...base, cle: null, jeton: '', premierUsage: t0 - 500 * J }).etat, 'non_protegee');
+test('sans licence : verrouillée immédiatement (pas d\'évaluation) ; sans clé publique : non protégée', () => {
+  const v = etatLicence({ ...base, jeton: '' });
+  assert.equal(v.etat, 'verrouillee'); assert.equal(v.bloquee, true); assert.equal(v.verrouillee, true);
+  assert.equal(etatLicence({ ...base, cle: null, jeton: '' }).etat, 'non_protegee');
+  const demo = etatLicence({ ...base, jeton: jeton({ demo: true, duree_demo_min: 20 }) });
+  assert.equal(demo.etat, 'demo'); assert.equal(demo.bloquee, false); assert.equal(demo.verrouillee, undefined, 'la démo n\'est pas verrouillée');
 });
 
 test('horloge reculée : bloqué jusqu\'à la prochaine vérification en ligne', () => {
@@ -56,7 +56,7 @@ import { ouvrirBase } from '../core/db.js';
 import { creerApi } from '../core/api.js';
 import { creerGestionnaire } from '../electron/licence.js';
 
-test('gestionnaire : essai, blocage en lecture seule, activation, vérification, tolérance, révocation, horloge', async () => {
+test('gestionnaire : verrouillée sans licence, activation, vérification, tolérance, révocation, horloge', async () => {
   const db = ouvrirBase(':memory:'); const api = creerApi(db);
   const admin = api.login({ login: 'admin', mdp: 'admin' });
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'jana-lic-'));
@@ -70,11 +70,9 @@ test('gestionnaire : essai, blocage en lecture seule, activation, vérification,
   const g = creerGestionnaire({ dossier, api, cle: cles.publique, machine: M, nomPc: 'PC', version: '0.4.0', fetchImpl, maintenant: () => t, url: 'https://x/api' });
   const art = () => api.articles_enregistrer({ code: `A${t}`, designation_fr: 'X', prix_vente: 10 }, admin);
 
-  assert.equal(g.evaluer().etat, 'essai'); art();
-  t += 31 * J;                                               // essai dépassé
-  assert.equal(g.evaluer().etat, 'non_activee');
-  assert.throws(() => art(), /Période d'évaluation terminée/, 'écriture bloquée');
-  assert.ok(api.articles_liste({}, admin).length >= 1, 'lecture toujours possible');
+  assert.equal(g.evaluer().etat, 'verrouillee'); assert.equal(api._lic.verrouillee, true);
+  assert.throws(() => art(), /Aucune licence activée/, 'écriture bloquée dès le départ, sans délai d\'évaluation');
+  assert.throws(() => api.articles_liste({}, admin), /Aucune licence activée/, 'verrouillée : même la lecture est bloquée (pas seulement les écritures)');
   await assert.rejects(g.activer('FAUX'), /Code inconnu/);
   assert.equal((await g.activer('ABC-123')).etat, 'active');
   assert.equal(api._lic.places, 3); art();
@@ -88,8 +86,8 @@ test('gestionnaire : essai, blocage en lecture seule, activation, vérification,
   const avant = t; t = avant - 10 * J; assert.equal(g.evaluer().etat, 'horloge', 'horloge reculée'); assert.throws(() => art(), /horloge/);
   t = avant;
   service.revoque = true; t += 2 * J; await g.tictac(); assert.equal(g.etat().etat, 'revoquee'); assert.throws(() => art(), /désactivée/);
-  fs.rmSync(g.fichier);                                       // supprimer licence.json ne rend pas l'essai
-  assert.notEqual(g.evaluer().etat, 'essai');
+  fs.rmSync(g.fichier);                                       // supprimer licence.json reverrouille (pas de retour à un essai)
+  const r = g.evaluer(); assert.equal(r.etat, 'verrouillee'); assert.equal(r.verrouillee, true);
 });
 
 // ---------- Intégrité des fichiers ----------

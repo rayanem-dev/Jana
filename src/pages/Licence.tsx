@@ -3,7 +3,7 @@ import { appel, estBureau, type Licence } from '../api';
 import { useT } from '../i18n';
 import { Champ, Erreur, msg } from '../ui';
 
-const LIBELLES: Record<string, string> = { non_protegee: 'lic_non_protegee', essai: 'lic_essai', active: 'lic_active', tolerance: 'lic_tolerance', verification_requise: 'lic_verif', expiree: 'lic_expiree', revoquee: 'lic_revoquee', horloge: 'lic_horloge', autre_machine: 'lic_autre_pc', invalide: 'lic_invalide', non_activee: 'lic_non_activee' };
+const LIBELLES: Record<string, string> = { non_protegee: 'lic_non_protegee', essai: 'lic_essai', active: 'lic_active', tolerance: 'lic_tolerance', verification_requise: 'lic_verif', expiree: 'lic_expiree', revoquee: 'lic_revoquee', horloge: 'lic_horloge', autre_machine: 'lic_autre_pc', invalide: 'lic_invalide', verrouillee: 'lic_verrouillee' };
 
 /** Licence : état, places, expiration, activation (PC principal), vérification en ligne. */
 export default function LicencePage() {

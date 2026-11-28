@@ -164,7 +164,7 @@ export function MiseAJour({ dem, onChanger }: { dem: Demarrage; onChanger: () =>
 }
 
 /** Connexion au compte Jana : active la licence du client, ou ouvre la démonstration (identifiant demo, mot de passe demo). */
-function Compte({ onSuite, onRetour }: { onSuite: () => void; onRetour: () => void }) {
+export function Compte({ onSuite, onRetour }: { onSuite: () => void; onRetour?: () => void }) {
   const t = useT();
   const [f, setF] = useState({ identifiant: '', mdp: '' });
   const [e, setE] = useState('');
@@ -200,7 +200,7 @@ function Compte({ onSuite, onRetour }: { onSuite: () => void; onRetour: () => vo
       <label className="champ"><span>{t('ac_identifiant')}</span><input value={f.identifiant} onChange={(ev) => setF({ ...f, identifiant: ev.target.value })} autoFocus autoComplete="username" required /></label>
       <label className="champ"><span>{t('mdp')}</span><input type="password" value={f.mdp} onChange={(ev) => setF({ ...f, mdp: ev.target.value })} autoComplete="current-password" required /></label>
       <div className="actions">
-        <button type="button" onClick={onRetour}>{t('as_retour')}</button>
+        {onRetour && <button type="button" onClick={onRetour}>{t('as_retour')}</button>}
         <button type="button" onClick={() => entrer(undefined, { identifiant: 'demo', mdp: 'demo' })} disabled={etat === 'attente'}>{t('ac_demo')}</button>
         <button className="primaire" type="submit" disabled={etat === 'attente'}>{t('connexion')}</button>
       </div>

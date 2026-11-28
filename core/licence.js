@@ -32,16 +32,18 @@ const jours = (a, b) => (b - a) / JOUR;
 
 /**
  * État de la licence à l'instant `maintenant` (ms).
- * { etat, places, bloquee, message, jours_restants, expire }
- * États : non_protegee | essai | active | tolerance | verification_requise | expiree | revoquee | horloge | autre_machine | invalide | non_activee
+ * { etat, places, bloquee, verrouillee, message, jours_restants, expire }
+ * États : non_protegee | verrouillee | demo | active | tolerance | verification_requise | expiree | revoquee | horloge | autre_machine | invalide
+ *
+ * Pas d'évaluation gratuite : sans jeton, l'application est immédiatement verrouillée (etat 'verrouillee', verrouillee: true),
+ * un état strictement plus restrictif que les autres « bloquee » (ceux-là restent en lecture seule une fois déjà activés).
+ * Seule la démonstration (jeton demo, posée par le service) reste accessible sans activation, pour une durée limitée.
  */
-export function etatLicence({ cle, jeton, machine, maintenant, derniereVerif = 0, premierUsage = maintenant, horlogeMax = 0, revoquee = false, toleranceJ = 7, essaiJ = 30, placesEssai = 3 }) {
+export function etatLicence({ cle, jeton, machine, maintenant, derniereVerif = 0, horlogeMax = 0, revoquee = false, toleranceJ = 7 }) {
   if (!cle) return { etat: 'non_protegee', places: 999, bloquee: false, message: '' };
   if (horlogeMax && maintenant < horlogeMax - JOUR) return { etat: 'horloge', places: 1, bloquee: true, message: 'L\'horloge de ce PC semble avoir été reculée. Connectez-vous à Internet pour vérifier la licence.' };
   if (!jeton) {
-    const reste = Math.ceil(essaiJ - jours(premierUsage, maintenant));
-    return reste > 0 ? { etat: 'essai', places: placesEssai, bloquee: false, jours_restants: reste, message: `Période d'évaluation : ${reste} jour(s) restant(s). Activez votre licence.` }
-      : { etat: 'non_activee', places: 1, bloquee: true, message: 'Période d\'évaluation terminée : activez une licence pour continuer.' };
+    return { etat: 'verrouillee', places: 1, bloquee: true, verrouillee: true, message: 'Aucune licence activée : activez votre compte ou essayez la démonstration (20 minutes).' };
   }
   let c;
   try { c = verifierLicence(jeton, cle); } catch (e) { return { etat: 'invalide', places: 1, bloquee: true, message: e.message }; }

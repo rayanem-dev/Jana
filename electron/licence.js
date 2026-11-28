@@ -22,9 +22,9 @@ export function creerGestionnaire({ dossier, api, cle, machine, nomPc = '', vers
     const premier = Math.min(Number(api._param('premier_usage')) || t, d.premierUsage || t);
     if (!api._param('premier_usage')) api._param_ecrire('premier_usage', premier);
     const horlogeMax = Math.max(Number(api._param('horloge_max')) || 0, d.horlogeMax || 0);
-    etat = etatLicence({ cle, jeton: d.jeton, machine, maintenant: t, derniereVerif: d.derniereVerif || 0, premierUsage: premier, horlogeMax, revoquee: !!d.revoquee });
+    etat = etatLicence({ cle, jeton: d.jeton, machine, maintenant: t, derniereVerif: d.derniereVerif || 0, horlogeMax, revoquee: !!d.revoquee });
     if (etat.etat !== 'horloge' && t > horlogeMax) { api._param_ecrire('horloge_max', t); ecrire({ ...d, horlogeMax: t, premierUsage: premier }); }
-    Object.assign(api._lic, { jours_restants: undefined, expire: null, client: '' }, etat);
+    Object.assign(api._lic, { jours_restants: undefined, expire: null, client: '', verrouillee: false }, etat);
     return etat;
   }
 

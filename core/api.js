@@ -622,6 +622,15 @@ export function creerApi(db) {
       api[nom] = (...a) => { if (api._lic.bloquee) erreur(api._lic.message || 'Licence : mode lecture seule'); return f(...a); };
     }
   }
+  // Verrou de licence (jamais activée, ou jeton disparu) : toute méthode est refusée, sans exception — y compris pour
+  // un poste de caisse qui interrogerait ce même noyau à distance tant que le PC principal n'est pas activé. L'activation
+  // et la démonstration passent par un canal électron séparé (hors noyau), donc rien n'a besoin d'être mis en liste blanche.
+  for (const [nom, f] of Object.entries(api)) {
+    if (typeof f === 'function' && !nom.startsWith('_')) {
+      const original = f;
+      api[nom] = (...a) => { if (api._lic.verrouillee) erreur(api._lic.message || 'Application verrouillée : activez votre licence.'); return original(...a); };
+    }
+  }
   auditerMethodes(db, api, api._journal);     // en dernier : enveloppe de journalisation autour de tout le reste
   return api;
 }
