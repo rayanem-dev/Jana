@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['service/**', 'docs/**', '**.md', '.github/workflows/deploy-service.yml']
+    paths-ignore: ['service/**', 'docs/**', '**.md', '.github/workflows/deploy-service.yml', '.github/workflows/test-publication.yml']
   workflow_dispatch:
 
 jobs:

@@ -1,0 +1,33 @@
+name: Diagnostic dépôt de version (taille)
+
+# Lancement manuel uniquement : envoie un fichier d'essai de la taille choisie à
+# /admin/versions/publier-ci pour isoler une limite de taille côté hébergement.
+# N'implique aucun build : résultat en quelques secondes. Les entrées créées sur le
+# canal pilote (version 0.0.<n>) sont des déchets de test, à supprimer dans
+# l'administration une fois le diagnostic terminé.
+on:
+  workflow_dispatch:
+    inputs:
+      taille_mo:
+        description: "Taille du fichier d'essai, en Mo"
+        default: "1"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Envoyer le fichier d'essai
+        env:
+          JETON: ${{ secrets.PUBLICATION_JETON }}
+          MO: ${{ github.event.inputs.taille_mo }}
+        run: |
+          if [ -z "$JETON" ]; then echo "PUBLICATION_JETON absent des secrets du dépôt."; exit 1; fi
+          head -c "$((MO * 1024 * 1024))" /dev/urandom > essai.bin
+          ls -la essai.bin
+          code=$(curl -sS -o reponse.txt -w "%{http_code}" -X POST \
+            "https://jana.jawladev.com/api/admin/versions/publier-ci?version=0.0.${MO}&canal=pilote&notes=diagnostic-taille" \
+            -H "X-Publication: $JETON" \
+            --data-binary @essai.bin)
+          echo "Code HTTP : $code"
+          echo "Réponse du serveur :"
+          cat reponse.txt || true
