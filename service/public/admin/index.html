@@ -38,7 +38,8 @@ function menu() { $('#nav').hidden = false; $('#nav').innerHTML = Object.entries
 $('#nav').onclick = (e) => { const k = e.target.dataset.k; if (!k) return; if (k === 'quitter') { sessionStorage.removeItem('jana_admin'); jeton = ''; location.reload(); } else { courant = k; afficher(); } };
 function connexion() {
   $('#nav').hidden = true;
-  $('#m').innerHTML = '<div class="carte" style="max-width:360px;margin:40px auto"><h3>Connexion</h3><label>Mot de passe administrateur<input type="password" id="mdp" autofocus></label><p><button class="b p" id="ok">Entrer</button></p></div>';
+  $('#m').innerHTML = '<div class="carte" style="max-width:360px;margin:40px auto"><h3>Connexion</h3><label>Mot de passe administrateur<input type="password" id="mdp" autocomplete="off" name="mdp-admin-jana"></label><p><button class="b p" id="ok">Entrer</button></p></div>';
+  setTimeout(() => $('#mdp')?.focus(), 50);
   const go = lier(async () => { const r = await api('login', { mdp: $('#mdp').value }); jeton = r.jeton; sessionStorage.setItem('jana_admin', jeton); afficher(); });
   $('#ok').onclick = go; $('#mdp').onkeydown = (e) => e.key === 'Enter' && go();
 }
