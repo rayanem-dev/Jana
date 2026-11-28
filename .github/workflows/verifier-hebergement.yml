@@ -1,0 +1,31 @@
+name: Vérifier les chemins de l'hébergement (admin, api, src)
+
+# Lancement manuel uniquement : relève juste les codes HTTP de quelques adresses, pour confirmer
+# que la racine web du sous-domaine pointe bien sur service/public/ et que service/src/ (secrets
+# une fois déployé) n'est pas accessible par le web. Aucune écriture, aucun test unitaire.
+on:
+  workflow_dispatch:
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Relever les codes HTTP
+        run: |
+          relever() {
+            local url="$1"
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "$url" || echo "ERR")
+            printf '%-70s %s\n' "$url" "$code"
+          }
+          echo "--- racine web du sous-domaine (devrait correspondre à service/public/) ---"
+          relever "https://jana.jawladev.com/"
+          relever "https://jana.jawladev.com/admin"
+          relever "https://jana.jawladev.com/admin/"
+          relever "https://jana.jawladev.com/api/maj"
+          echo "--- ancien chemin, ne doit plus répondre si la racine a été corrigée ---"
+          relever "https://jana.jawladev.com/public/admin/"
+          relever "https://jana.jawladev.com/public/api/maj"
+          echo "--- service/src (secrets une fois déployé) : ne doit JAMAIS être servi tel quel ---"
+          relever "https://jana.jawladev.com/src/Config.php"
+          relever "https://jana.jawladev.com/public/src/Config.php"
+          relever "https://jana.jawladev.com/src/Admin.php"
