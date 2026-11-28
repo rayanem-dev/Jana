@@ -29,3 +29,10 @@ jobs:
           relever "https://jana.jawladev.com/src/Config.php"
           relever "https://jana.jawladev.com/public/src/Config.php"
           relever "https://jana.jawladev.com/src/Admin.php"
+          echo "--- panneau admin : en-têtes et début du contenu réel ---"
+          curl -sS -D - -o page.html "https://jana.jawladev.com/admin/" --max-time 15 | head -20
+          echo "taille reçue : $(wc -c < page.html) octets"
+          head -c 300 page.html; echo
+          echo "--- connexion admin (mauvais mot de passe, juste pour voir si l'API répond) ---"
+          curl -sS -o login.json -w "code %{http_code}\n" --max-time 15 -X POST "https://jana.jawladev.com/api/admin/login" -H "Content-Type: application/json" -d '{"mdp":"x-test-x"}'
+          cat login.json; echo
