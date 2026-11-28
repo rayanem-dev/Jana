@@ -41,6 +41,8 @@ final class Admin
             case $route === 'versions' && $methode === 'GET': return Service::json(Db::tout('SELECT id, version, canal, notes, sha256, taille, actif, publie_le FROM versions ORDER BY id DESC'));
             case $route === 'versions/televerser' && $methode === 'POST': return self::publier($q, $corps);
             case $route === 'versions/activer' && $methode === 'POST': Db::exec('UPDATE versions SET actif = ? WHERE id = ?', [empty($d['actif']) ? 0 : 1, (int) ($d['id'] ?? 0)]); return Service::json(['ok' => true]);
+            case $route === 'versions/canal' && $methode === 'POST': return self::changerCanal($d);
+            case $route === 'versions/telecharger' && $methode === 'GET': return self::telechargerVersion((int) ($q['id'] ?? 0));
             case $route === 'reglages' && $methode === 'GET': return Service::json(['demo_actif' => Db::reglage('demo_actif', '1'), 'demo_duree_min' => Db::reglage('demo_duree_min', '20')]);
             case $route === 'reglages' && $methode === 'POST': return self::reglages($d);
         }
@@ -100,6 +102,26 @@ final class Admin
         $f = $x ? Config::stockage() . '/sauvegardes/' . $id . '/' . basename($x['nom']) : '';
         if (!$x || !is_file($f)) throw new ErreurService('Aucune sauvegarde pour cette licence', 404);
         return [200, ['Content-Type' => 'application/octet-stream', 'Content-Length' => (string) filesize($f), 'Content-Disposition' => 'attachment; filename="' . basename($x['nom']) . '"'], ['fichier' => $f]];
+    }
+
+    /** Fait passer une version publiée d'un canal à l'autre (ex. « pilote » → « stable », après test sur un Windows réel). */
+    private static function changerCanal(array $d): array
+    {
+        $canal = ($d['canal'] ?? '') === 'stable' ? 'stable' : (($d['canal'] ?? '') === 'pilote' ? 'pilote' : null);
+        if (!$canal) throw new ErreurService('Canal invalide (stable ou pilote)', 400);
+        $id = (int) ($d['id'] ?? 0);
+        if (!Db::un('SELECT id FROM versions WHERE id = ?', [$id])) throw new ErreurService('Version introuvable', 404);
+        Db::exec('UPDATE versions SET canal = ? WHERE id = ?', [$canal, $id]);
+        return Service::json(['ok' => true, 'canal' => $canal]);
+    }
+
+    /** Téléchargement de l'installateur depuis l'administration (pour le test sur un Windows réel avant de passer en stable). */
+    private static function telechargerVersion(int $id): array
+    {
+        $x = Db::un('SELECT fichier FROM versions WHERE id = ?', [$id]);
+        $f = $x ? Config::stockage() . '/versions/' . basename($x['fichier']) : '';
+        if (!$x || !is_file($f)) throw new ErreurService('Installateur introuvable', 404);
+        return [200, ['Content-Type' => 'application/octet-stream', 'Content-Length' => (string) filesize($f), 'Content-Disposition' => 'attachment; filename="' . basename($x['fichier']) . '"'], ['fichier' => $f]];
     }
     /** Clé de chiffrement de la licence, pour l'assistance (outils/dechiffrer-sauvegarde.mjs). Jamais affichée dans les listes. */
     private static function cleSauvegarde(int $id): array

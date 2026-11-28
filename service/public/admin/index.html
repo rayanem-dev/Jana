@@ -94,14 +94,26 @@ const vues = {
   async versions() {
     const v = await api('versions');
     $('#m').innerHTML = `<div class="carte"><h3>Publier une version</h3><p>Choisissez l'installateur (<code>Jana-Setup-x.y.z.exe</code>) : son empreinte est calculée et signée automatiquement.</p><div class="ligne"><label>Version<input id="v" placeholder="0.5.0"></label><label>Canal<select id="c"><option value="stable">Stable</option><option value="pilote">Pilote</option></select></label><label>Notes<input id="no" style="width:300px"></label><label>Fichier<input id="f" type="file" accept=".exe"></label><button class="b p" id="pub">Publier</button></div></div>
-      <div class="carte"><h3>Versions</h3><table><tr><th>Version</th><th>Canal</th><th>Notes</th><th>Taille</th><th>Publiée</th><th></th></tr>${v.map((x) => `<tr><td>${esc(x.version)}</td><td>${esc(x.canal)}</td><td>${esc(x.notes)}</td><td>${(x.taille / 1048576).toFixed(0)} Mo</td><td>${esc(x.publie_le)}</td><td><button class="b" data-id="${x.id}" data-a="${x.actif == 1 ? 0 : 1}">${x.actif == 1 ? 'Retirer' : 'Réactiver'}</button></td></tr>`).join('')}</table></div>`;
+      <div class="carte"><h3>Versions</h3><table><tr><th>Version</th><th>Canal</th><th>Notes</th><th>Taille</th><th>Publiée</th><th></th></tr>${v.map((x) => `<tr><td>${esc(x.version)}</td><td>${esc(x.canal)}</td><td>${esc(x.notes)}</td><td>${(x.taille / 1048576).toFixed(0)} Mo</td><td>${esc(x.publie_le)}</td><td>
+        <button class="b" data-tel="${x.id}" data-nom="${esc('Jana-Setup-' + x.version + '.exe')}">Télécharger</button>
+        <button class="b" data-canal="${x.id}" data-vers="${x.canal === 'stable' ? 'pilote' : 'stable'}">${x.canal === 'stable' ? 'Repasser en pilote' : 'Passer en stable'}</button>
+        <button class="b" data-id="${x.id}" data-a="${x.actif == 1 ? 0 : 1}">${x.actif == 1 ? 'Retirer' : 'Réactiver'}</button>
+      </td></tr>`).join('')}</table><p><small>« Passer en stable » envoie cette version à tous les vrais clients à leur prochaine vérification : à faire seulement après l'avoir testée sur un Windows réel.</small></p></div>`;
     $('#pub').onclick = lier(async () => {
       const f = $('#f').files[0]; if (!f) throw new Error('Choisissez le fichier'); info('Envoi en cours…');
       const fd = new FormData(); fd.append('fichier', f);
       const r = await fetch('/api/admin/versions/televerser?' + new URLSearchParams({ version: $('#v').value, canal: $('#c').value, notes: $('#no').value }), { method: 'POST', headers: { 'X-Admin': jeton }, body: fd });
       const d = await r.json(); if (!r.ok) throw new Error(d.erreur); info('Publiée : ' + d.version); afficher();
     });
-    $('#m').onclick = lier(async (ev) => { const id = ev.target.dataset.id; if (id) { await api('versions/activer', { id: Number(id), actif: ev.target.dataset.a === '1' }); afficher(); } });
+    $('#m').onclick = lier(async (ev) => {
+      const id = ev.target.dataset.id; if (id) { await api('versions/activer', { id: Number(id), actif: ev.target.dataset.a === '1' }); afficher(); return; }
+      const t = ev.target.dataset.tel;
+      if (t) { const r = await fetch('/api/admin/versions/telecharger?id=' + t, { headers: { 'X-Admin': jeton } }); if (!r.ok) throw new Error('Téléchargement impossible'); const b = await r.blob(); const u = document.createElement('a'); u.href = URL.createObjectURL(b); u.download = ev.target.dataset.nom; u.click(); return; }
+      const idc = ev.target.dataset.canal;
+      if (idc && confirm(ev.target.dataset.vers === 'stable' ? 'Passer cette version en stable ? Les vrais clients la recevront à leur prochaine vérification.' : 'Repasser cette version en pilote (ne sera plus proposée aux vrais clients) ?')) {
+        await api('versions/canal', { id: Number(idc), canal: ev.target.dataset.vers }); info('Canal changé'); afficher();
+      }
+    });
   },
   async reglages() {
     const r = await api('reglages');

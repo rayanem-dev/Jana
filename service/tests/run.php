@@ -100,7 +100,15 @@ echo "Mises à jour signées\n";
 $install = random_bytes(3000);
 $p = appel('POST', '/admin/versions/televerser', ['version' => '0.5.0', 'canal' => 'stable', 'notes' => 'Vérificateur de prix'], $A, $install);
 verifier('version publiée, empreinte calculée', $p['code'] === 200 && $p['corps']['sha256'] === hash('sha256', $install));
-appel('POST', '/admin/versions/televerser', ['version' => '0.6.0', 'canal' => 'pilote', 'notes' => 'Bêta'], $A, random_bytes(500));
+$v6 = appel('POST', '/admin/versions/televerser', ['version' => '0.6.0', 'canal' => 'pilote', 'notes' => 'Bêta'], $A, random_bytes(500));
+$lv = appel('GET', '/admin/versions', [], $A)['corps'];
+$id6 = $lv[array_search('0.6.0', array_column($lv, 'version'))]['id'];
+verifier('téléchargement depuis l\'administration : contenu exact', hash('sha256', file_get_contents(appel('GET', '/admin/versions/telecharger', ['id' => $id6], $A)['corps']['fichier'])) === $v6['corps']['sha256']);
+verifier('téléchargement sans session admin : refusé', appel('GET', '/admin/versions/telecharger', ['id' => $id6])['code'] === 401);
+verifier('canal invalide : refusé', appel('POST', '/admin/versions/canal', [], $A, ['id' => $id6, 'canal' => 'n-importe-quoi'])['code'] === 400);
+verifier('passage en stable', appel('POST', '/admin/versions/canal', [], $A, ['id' => $id6, 'canal' => 'stable'])['corps']['canal'] === 'stable');
+verifier('la 0.6.0 est maintenant proposée aux clients stables', appel('GET', '/maj', ['version' => '0.4.0'], $H)['corps']['version'] === '0.6.0');
+appel('POST', '/admin/versions/canal', [], $A, ['id' => $id6, 'canal' => 'pilote']);   // on la repasse en pilote pour la suite des tests
 $mj = appel('GET', '/maj', ['version' => '0.4.0'], $H)['corps'];
 verifier('un client stable reçoit la 0.5.0 (pas la bêta)', $mj['version'] === '0.5.0' && $mj['sha256'] === hash('sha256', $install));
 file_put_contents("$sortie/maj.json", json_encode($mj));
