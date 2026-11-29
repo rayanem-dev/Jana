@@ -12,6 +12,20 @@ final class Service
     private const TENTATIVES_MAX = 8;
     private const FENETRE = 900;
 
+    /**
+     * Complète les en-têtes avec l'Authorization quand `getallheaders()` ne la rapporte pas (PHP-FPM/FastCGI courant
+     * sur l'hébergement mutualisé : l'en-tête n'est pas transmise par défaut à PHP, même si le navigateur l'envoie
+     * bien). Sans ce repli, toute route protégée par un jeton (mises à jour, sauvegarde Internet) refuse tout le
+     * monde avec « Licence inconnue », même une licence valide.
+     */
+    public static function entetesCompletes(array $entetes, array $serveur): array
+    {
+        foreach ($entetes as $k => $v) { if (strcasecmp($k, 'Authorization') === 0 && $v !== '') return $entetes; }
+        $auth = $serveur['HTTP_AUTHORIZATION'] ?? $serveur['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+        if ($auth !== '') $entetes['Authorization'] = $auth;
+        return $entetes;
+    }
+
     public static function traiter(string $methode, string $chemin, array $query, array $entetes, string $corps, string $ip = '0.0.0.0'): array
     {
         $e = array_change_key_case($entetes, CASE_LOWER);

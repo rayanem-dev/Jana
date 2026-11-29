@@ -141,5 +141,12 @@ for ($i = 0; $i < 9; $i++) appel('POST', '/licence/activer', [], [], ['identifia
 verifier('force brute : bloqué après 8 essais', appel('POST', '/licence/activer', [], [], ['identifiant' => 'nour', 'mdp' => 'motdepasse1', 'machine' => 'x'], '10.9.9.9')['code'] === 429);
 verifier('route inconnue', appel('GET', '/nimporte')['code'] === 404);
 
+echo "En-têtes (hébergement sans getallheaders(Authorization))\n";
+verifier('Authorization déjà présente : inchangée', Service::entetesCompletes(['Authorization' => 'Bearer X'], []) === ['Authorization' => 'Bearer X']);
+verifier('absente de getallheaders(), reprise depuis HTTP_AUTHORIZATION', Service::entetesCompletes([], ['HTTP_AUTHORIZATION' => 'Bearer Y'])['Authorization'] === 'Bearer Y');
+verifier('absente de getallheaders(), reprise depuis REDIRECT_HTTP_AUTHORIZATION (mod_rewrite)', Service::entetesCompletes([], ['REDIRECT_HTTP_AUTHORIZATION' => 'Bearer Z'])['Authorization'] === 'Bearer Z');
+verifier('aucune des deux : en-têtes inchangés', Service::entetesCompletes(['X-Machine' => 'm'], []) === ['X-Machine' => 'm']);
+verifier('la route /maj profite du repli : jeton valide malgré getallheaders() muet', appel('GET', '/maj', ['version' => '0.6.0'], Service::entetesCompletes([], ['HTTP_AUTHORIZATION' => 'Bearer ' . $fa['corps']['jeton']]))['code'] === 200);
+
 echo "\n$ok réussis, $ko échec(s)\n";
 exit($ko ? 1 : 0);

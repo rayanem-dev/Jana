@@ -11,7 +11,8 @@ use Jana\{Db, Service};
 
 header('X-Content-Type-Options: nosniff');
 $chemin = preg_replace('#^.*?/api/#', '/', parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
-$entetes = function_exists('getallheaders') ? getallheaders() : [];
+// getallheaders() ne rapporte pas toujours l'Authorization selon l'hébergement (PHP-FPM/FastCGI) : repli sur $_SERVER.
+$entetes = Service::entetesCompletes(function_exists('getallheaders') ? getallheaders() : [], $_SERVER);
 // Un fichier envoyé en formulaire (multipart, champ « fichier ») passe le pare-feu de l'hébergeur même au-delà
 // de quelques Mo ; un corps brut (--data-binary, body: f) y est bloqué par une limite de sécurité standard (~1 Mo).
 // On lit donc le fichier réellement reçu quand il y en a un, et on revient au corps brut sinon (JSON, etc.).

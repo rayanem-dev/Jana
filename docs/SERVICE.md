@@ -1,6 +1,6 @@
 # Service Jana (jana.jawladev.com) : licences, mises à jour, sauvegardes
 
-Code dans `service/` (PHP 8 + libsodium, MySQL en production, SQLite pour les tests). Il est **déjà écrit et testé** (46 contrôles) ; il reste à le mettre en ligne.
+Code dans `service/` (PHP 8 + libsodium, MySQL en production, SQLite pour les tests). Il est **déjà écrit et testé** (68 contrôles) ; **déjà en ligne** sur `jana.jawladev.com`.
 
 ## Ce qu'il fait
 - **Comptes clients** : identifiant + mot de passe créés par vous ; la **licence** (offre, postes, durée, espace de sauvegarde) y est rattachée.
@@ -32,3 +32,8 @@ L'hébergement (pare-feu / ModSecurity) bloque avec une erreur 413 tout envoi de
 Trouvé le 27/11/2026 en diagnostiquant l'échec du dépôt automatique des installateurs (atelier GitHub). En creusant, le **même défaut touchait aussi la sauvegarde Internet** (`electron/sauvegarde-distante.js` envoyait le fichier `.jbk` en corps brut) : toute sauvegarde réelle de plus d'1 Mo — donc quasiment toutes en pratique — était rejetée en silence côté hébergement. Corrigé le même jour : `service/public/api/index.php` lit désormais le fichier réellement reçu (`$_FILES['fichier']`) quand l'envoi est en formulaire, et revient au corps brut sinon (JSON, etc.) ; `electron/sauvegarde-distante.js`, le panneau admin (`service/public/admin/index.html`) et l'atelier de build envoient tous désormais en formulaire, champ `fichier`.
 
 **Si un nouvel envoi de fichier est ajouté plus tard** (côté client ou dans l'administration), toujours utiliser un formulaire multipart avec un champ nommé `fichier`, jamais un corps brut.
+
+## En-tête Authorization parfois absente de `getallheaders()`
+Sur cet hébergement (PHP-FPM/FastCGI courant en mutualisé), `getallheaders()` ne rapporte pas toujours l'en-tête `Authorization`, même quand le client l'envoie bien — un comportement connu et répandu de cette configuration serveur, indépendant de notre code. Toute route protégée par un jeton (`/maj`, `/sauvegarde/*`) refusait alors **tout le monde** avec « Licence inconnue », y compris avec une licence parfaitement valide et activée (vu en production le 29/11/2026 : mise à jour bloquée alors que l'onglet Licence affichait « Licence active »).
+
+Corrigé le 29/11/2026 par `Service::entetesCompletes()` : si `Authorization` est absente des en-têtes, on la reprend dans `$_SERVER['HTTP_AUTHORIZATION']` ou `$_SERVER['REDIRECT_HTTP_AUTHORIZATION']` (ce dernier utilisé quand une règle de réécriture est en jeu). Appelé depuis `service/public/api/index.php` avant de transmettre les en-têtes à `Service::traiter()`.
