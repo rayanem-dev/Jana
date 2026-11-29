@@ -3,7 +3,7 @@
 > À lire en premier par toute nouvelle session (autre compte Claude ou GitHub). Ce fichier est la mémoire du projet : l'état, les consignes du propriétaire et le reste à faire, par priorité. Le mettre à jour à chaque fin de session.
 
 ## Le projet
-**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.6.0**.
+**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.8.0**.
 - `core/` : noyau métier testé (aucune règle de calcul seulement dans l'interface). `src/` : interface. `electron/` : application de bureau, réseau multi-postes, licence, sauvegardes, mises à jour. `server/` : API réseau. `service/` : **service en ligne** `https://jana.jawladev.com` (PHP + MySQL : licences, démonstration, mises à jour, sauvegardes Internet, administration `/admin`).
 - Lire aussi : `REPRISE.md` (état général), `docs/SERVICE.md` (service en ligne), `docs/CONTRAT-LICENCE.md` (licences, mises à jour, sauvegarde Internet), `docs/FEUILLE-DE-ROUTE.md`.
 
@@ -127,6 +127,10 @@ Automatique : **0 erreur JavaScript, 0 appel refusé, 0 clé de traduction manqu
 - **Tests** : `npm test` = 126 tests réussis (dont « transfert de plusieurs articles en un seul bon »), `npx tsc --noEmit` et `npm run build` sans erreur.
 - **Pas vérifié** : l'écran n'a pas été rejoué dans un navigateur (pas d'outil de pilotage installé dans cette session) ni sur Windows ; l'impression du bon et la mise en page arabe (droite à gauche) sont à contrôler à l'œil. Le filtre « dépôts autorisés » du profil s'applique à la liste des dépôts de l'écran, mais le noyau ne revérifie pas les dépôts dans `stock_transferer_lot` (comme pour `stock_transferer` avant) : à durcir si on veut une garantie côté serveur.
 - **Reste dans la demande 3** : rien. Prochain lot logique : demande 2 (écran « À commander » dans Achats).
+
+---
+## Fait le 28/11/2026 (version 0.8.0)
+Lot « verrou de licence + indicateur de mise à jour + afficheur de prix » (demandes 4ter.a/b/c du 27/11, détail plus haut), plus le correctif du 413/multipart (b3) et la gestion des versions dans l'admin (b2/b4). Tout est testé (126 tests Node, build et `tsc --noEmit` sans erreur) et poussé sur `main`. **Reste à faire par le propriétaire** : contrôle sur Windows réel (verrou, afficheur de prix, indicateur de mise à jour), et les points listés en 4ter.b3 (secret `PUBLICATION_JETON`, chemin d'hébergement, nettoyage des versions de test). Prochain lot logique : demandes 1 et 2 de la liste du 27/11 (export partout, écran « À commander »).
 
 ---
 ## Principe d'export et centre de rapports (demande du 27/11/2026)
