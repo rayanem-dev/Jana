@@ -21,10 +21,16 @@
   .carte { font-size: clamp(30px, 6vw, 60px); font-weight: 700; color: #66bcaf; }
   .erreur { font-size: clamp(26px, 5vw, 44px); color: #ff9aae; }
   input { position: fixed; left: -9999px; }
+  /* Réservé : futur bandeau de promotions affiché au repos (prévision, pas encore implémenté). */
+  .promos { display: none; }
 </style>
 </head>
 <body>
-<main id="m"><div class="marque">Jana · جنى</div><div id="c"></div></main>
+<main id="m"><div class="marque">Jana · جنى</div><div id="c"></div>
+  <!-- Prévision : zone réservée pour un futur menu déroulant « Promotions en cours », affiché pendant l'attente
+       d'un scan (repos()). Pas encore alimentée : à construire avec une route de service listant les promotions actives. -->
+  <div id="promos" class="promos"></div>
+</main>
 <script>
   const c = document.getElementById('c');
   let t = null;

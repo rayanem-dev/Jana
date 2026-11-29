@@ -64,7 +64,7 @@ export default function Assistant({ dem, onUser, onPoste }: { dem: Demarrage; on
 
 function Principal({ dem, onUser, onRetour }: { dem: Demarrage; onUser: (u: User) => void; onRetour?: () => void }) {
   const t = useT();
-  const [f, setF] = useState({ magasin: '', nom: '', login: '', mdp: '', mdp2: '' });
+  const [f, setF] = useState({ magasin: '', nom: '', login: 'admin', mdp: '', mdp2: '' });
   const [partage, setPartage] = useState(true);
   const [e, setE] = useState('');
   const [enCours, setEnCours] = useState(false);
@@ -93,8 +93,8 @@ function Principal({ dem, onUser, onRetour }: { dem: Demarrage; onUser: (u: User
       <Erreur texte={e} />
       <label className="champ"><span>{t('as_magasin')}</span><input value={f.magasin} onChange={maj('magasin')} autoFocus required /></label>
       <label className="champ"><span>{t('as_nom')}</span><input value={f.nom} onChange={maj('nom')} /></label>
-      <label className="champ"><span>{t('login')}</span><input value={f.login} onChange={maj('login')} autoComplete="username" required /></label>
-      <label className="champ"><span>{t('mdp')}</span><input type="password" value={f.mdp} onChange={maj('mdp')} autoComplete="new-password" required /></label>
+      <label className="champ"><span>{t('as_login')}</span><input value={f.login} onChange={maj('login')} autoComplete="username" required /></label>
+      <label className="champ"><span>{t('as_mdp')}</span><input type="password" value={f.mdp} onChange={maj('mdp')} autoComplete="new-password" required /></label>
       <label className="champ"><span>{t('as_mdp2')}</span><input type="password" value={f.mdp2} onChange={maj('mdp2')} autoComplete="new-password" required /></label>
       {!configure && <label className="case"><input type="checkbox" checked={partage} onChange={(ev) => setPartage(ev.target.checked)} /> {t('as_partager')}</label>}
       <div className="actions">

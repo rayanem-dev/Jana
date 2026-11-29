@@ -110,7 +110,13 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
         <button className="primaire" type="submit">{t('connexion')}</button>
         <p className="doux petit version">{t('version')} {dem?.version || __APP_VERSION__}</p>
-        {majDispo && <p className="doux petit">⬆ {t('mj_disponible')} : v{majDispo}</p>}
+        {majDispo && <p className="doux petit">⚠️ {t('mj_disponible')} : v{majDispo}</p>}
+        {window.gc && (
+          <button type="button" className="afficheur-prix" title={t('afficheur_prix')}
+            onClick={async () => { const r = await window.gc!.prixPleinEcran(); if (r.erreur) alert(r.erreur); }}>
+            🏷️ {t('afficheur_prix')}
+          </button>
+        )}
         {dem?.role === 'poste' && dem.etat && !dem.etat.joignable && <Erreur texte={dem.etat.erreur || ''} />}
         {dem?.role === 'poste' && (
           <p className="doux petit">{t('as_serveur')} : <code>{dem.serveur}</code>{' '}
@@ -182,7 +188,6 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
           <div className="logo"><Marque /></div>
           {menu.map((m) => <button key={m.page} className={page === m.page ? 'actif' : ''} aria-current={page === m.page ? 'page' : undefined} onClick={() => setPage(m.page)}>{t(m.cle)}</button>)}
           <div className="espace" />
-          {window.gc && <button title={t('afficheur_prix')} onClick={async () => { const r = await window.gc!.prixPleinEcran(); if (r.erreur) alert(r.erreur); }}>🏷️ {t('afficheur_prix')}</button>}
           <div className="utilisateur">{user.nom || user.login} · {user.role}</div>
           <button onClick={async () => { await appel('logout'); onSortie(); }}>{t('deconnexion')}</button>
         </nav>

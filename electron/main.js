@@ -596,8 +596,8 @@ app.on('certificate-error', (event, contenuWeb, url, _erreur, certificat_, callb
   } catch { /* refusé ci-dessous */ }
   callback(false);
 });
+// Accessible sans connexion (icône sur l'écran de démarrage) : un client peut vérifier un prix seul, sans caissier.
 ipcMain.handle('prix_plein_ecran', () => {
-  if (!utilisateur) return { erreur: 'Connectez-vous d\'abord.' };
   const url = config?.role === 'poste' ? config.serveur : reseau ? `https://localhost:${reseau.port}` : null;
   if (!url) return { erreur: 'Activez le partage réseau (Réseau) pour utiliser l\'afficheur de prix.' };
   if (fenetrePrix) { fenetrePrix.focus(); return { ok: true }; }
