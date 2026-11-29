@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage } from 'electron';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -581,6 +581,38 @@ const adressesLocales = () => Object.values(os.networkInterfaces()).flat().filte
 const etatReseau = () => (reseau ? { actif: true, port: reseau.port, urls: adressesLocales().map((a) => `https://${a}:${reseau.port}`), empreinte: certificat().empreinte } : { actif: false, port: 0, urls: [] });
 ipcMain.handle('reseau_etat', () => etatReseau());
 ipcMain.handle('reseau_postes', () => (estAdmin() && reseau ? reseau.postes() : []));
+
+// Afficheur de prix plein écran (demande du 27/11, point c) : ouvre dans une fenêtre à part la page déjà servie par le
+// serveur du magasin (public/prix.html, route /prix-api), pour qu'un client puisse scanner un code-barres et voir le prix.
+// Échap referme la fenêtre. Le certificat du serveur (auto-signé) n'est accepté que s'il correspond exactement à
+// l'empreinte déjà épinglée par ce poste (ou, sur le PC principal, à son propre certificat) : même garantie que les
+// échanges api/, sans avertissement de sécurité ni autorité externe.
+let fenetrePrix = null;
+app.on('certificate-error', (event, contenuWeb, url, _erreur, certificat_, callback) => {
+  try {
+    const attendue = config?.role === 'poste' ? config.empreinte : certificat().empreinte;
+    const vue = new X509Certificate(certificat_.data).fingerprint256;
+    if (attendue && vue === attendue && contenuWeb === fenetrePrix?.webContents) { event.preventDefault(); callback(true); return; }
+  } catch { /* refusé ci-dessous */ }
+  callback(false);
+});
+ipcMain.handle('prix_plein_ecran', () => {
+  if (!utilisateur) return { erreur: 'Connectez-vous d\'abord.' };
+  const url = config?.role === 'poste' ? config.serveur : reseau ? `https://localhost:${reseau.port}` : null;
+  if (!url) return { erreur: 'Activez le partage réseau (Réseau) pour utiliser l\'afficheur de prix.' };
+  if (fenetrePrix) { fenetrePrix.focus(); return { ok: true }; }
+  fenetrePrix = new BrowserWindow({
+    fullscreen: true, autoHideMenuBar: true, title: 'Prix',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  fenetrePrix.setMenuBarVisibility(false);
+  fenetrePrix.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  fenetrePrix.webContents.on('will-navigate', (e) => e.preventDefault());
+  fenetrePrix.webContents.on('before-input-event', (e, input) => { if (input.key === 'Escape') { e.preventDefault(); fenetrePrix?.close(); } });
+  fenetrePrix.on('closed', () => { fenetrePrix = null; });
+  fenetrePrix.loadURL(`${url}/prix.html`);
+  return { ok: true };
+});
 ipcMain.handle('reseau_demarrer', async (_e, port) => {
   if (!estAdmin() || essai) return { erreur: essai ? 'Indisponible dans la version d\'essai' : 'Accès refusé' };
   if (reseau) return etatReseau();

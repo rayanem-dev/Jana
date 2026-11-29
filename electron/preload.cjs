@@ -50,4 +50,5 @@ contextBridge.exposeInMainWorld('gc', {
     demarrer: (port) => ipcRenderer.invoke('reseau_demarrer', port),
     arreter: () => ipcRenderer.invoke('reseau_arreter'),
   },
+  prixPleinEcran: () => ipcRenderer.invoke('prix_plein_ecran'),
 });

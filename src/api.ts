@@ -76,6 +76,7 @@ declare global {
         internetDepart: () => Promise<{ ok: { quand: string; taille: number } | null }>; restaurerDepart: () => Promise<{ ok?: boolean; erreur?: string }>;
       };
       reseau: { etat: () => Promise<Reseau>; postes: () => Promise<Poste[]>; demarrer: (port?: number) => Promise<Reseau>; arreter: () => Promise<Reseau> };
+      prixPleinEcran: () => Promise<{ ok?: boolean; erreur?: string }>;
     };
   }
 }

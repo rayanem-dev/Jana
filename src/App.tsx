@@ -182,6 +182,7 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
           <div className="logo"><Marque /></div>
           {menu.map((m) => <button key={m.page} className={page === m.page ? 'actif' : ''} aria-current={page === m.page ? 'page' : undefined} onClick={() => setPage(m.page)}>{t(m.cle)}</button>)}
           <div className="espace" />
+          {window.gc && <button title={t('afficheur_prix')} onClick={async () => { const r = await window.gc!.prixPleinEcran(); if (r.erreur) alert(r.erreur); }}>🏷️ {t('afficheur_prix')}</button>}
           <div className="utilisateur">{user.nom || user.login} · {user.role}</div>
           <button onClick={async () => { await appel('logout'); onSortie(); }}>{t('deconnexion')}</button>
         </nav>
