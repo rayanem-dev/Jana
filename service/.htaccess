@@ -1,5 +1,10 @@
 # Déploiement : tout le dossier « service » est la racine du site jana.jawladev.com.
 RewriteEngine On
+# Sur cet hébergement, Apache ne transmet pas l'en-tête Authorization à PHP par défaut (ni dans getallheaders(),
+# ni dans $_SERVER) : on la recopie explicitement depuis ce que le serveur web a reçu. Sans cette ligne, toute route
+# protégée par un jeton (mises à jour, sauvegarde Internet) refuse tout le monde avec « Licence inconnue ».
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
 RewriteCond %{HTTPS} off
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 RewriteRule ^api/(.*)$ public/api/index.php [L,QSA]
