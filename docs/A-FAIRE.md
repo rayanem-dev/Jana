@@ -3,9 +3,9 @@
 > À lire en premier par toute nouvelle session (autre compte Claude ou GitHub). Ce fichier est la mémoire du projet : l'état, les consignes du propriétaire et le reste à faire, par priorité. Le mettre à jour à chaque fin de session.
 
 ## Le projet
-**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.8.0**.
+**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.8.1**.
 - `core/` : noyau métier testé (aucune règle de calcul seulement dans l'interface). `src/` : interface. `electron/` : application de bureau, réseau multi-postes, licence, sauvegardes, mises à jour. `server/` : API réseau. `service/` : **service en ligne** `https://jana.jawladev.com` (PHP + MySQL : licences, démonstration, mises à jour, sauvegardes Internet, administration `/admin`).
-- Lire aussi : `REPRISE.md` (état général), `docs/SERVICE.md` (service en ligne), `docs/CONTRAT-LICENCE.md` (licences, mises à jour, sauvegarde Internet), `docs/FEUILLE-DE-ROUTE.md`.
+- Lire aussi : `REPRISE.md` (état général), `docs/SERVICE.md` (service en ligne), `docs/CONTRAT-LICENCE.md` (licences, mises à jour, sauvegarde Internet), `docs/FEUILLE-DE-ROUTE.md`, `docs/CHANGELOG.md` (**journal des versions, en langage clair — à tenir à jour à chaque incrément de version, servira de base à une page « nouveautés » publique**).
 
 ## Consignes du propriétaire (à respecter)
 - **Répondre et écrire les commits en français.** Messages de commit terminés par les lignes d'attribution demandées par l'environnement.
@@ -140,7 +140,7 @@ Repéré par le propriétaire (capture d'écran, « Mises à jour » → Licence
 - **Triangle d'avertissement pour une mise à jour disponible** : le texte sous le numéro de version, sur l'écran de connexion, utilise maintenant ⚠️ au lieu de ⬆.
 - **Premier démarrage (création du magasin), champs renommés** pour ne plus se confondre avec ceux de la licence (écran séparé, qui disait déjà « Identifiant du compte ») : « Votre nom » → **« Nom de l'administrateur »**, « Identifiant » → **« Identifiant de l'administrateur »** (pré-rempli avec `admin`, modifiable), « Mot de passe » → **« Mot de passe de l'administrateur »**.
 - **Afficheur de prix** : déplacé de la barre latérale vers une icône bien visible sur l'écran de connexion lui-même, utilisable sans se connecter (voir point c ci-dessus) ; zone réservée pour un futur bandeau de promotions.
-- Testé (126 tests Node, build et `tsc --noEmit` sans erreur). **Pas encore poussé** : à confirmer avec le propriétaire que ces choix lui conviennent avant de pousser (notamment : l'afficheur de prix est désormais accessible sans connexion, alors qu'il nécessitait une connexion avant le 29/11).
+- Testé (126 tests Node, build et `tsc --noEmit` sans erreur). **Confirmé par le propriétaire (29/11)** : l'afficheur de prix en libre-service (sans connexion) convient. Idée notée pour plus tard, pas pour maintenant : des offres par paliers (ex. 2 postes + 2 afficheurs, 5+5, 10+10).
 
 ---
 ## Principe d'export et centre de rapports (demande du 27/11/2026)
