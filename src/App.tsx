@@ -69,6 +69,9 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
   const [mdp, setMdp] = useState('');
   const [e, setE] = useState('');
   const [info, setInfo] = useState('');
+  // Indicateur « mise à jour disponible » sur la page de démarrage (demande du 27/11) ; même état que Paramètres → Mises à jour.
+  const [majDispo, setMajDispo] = useState('');
+  useEffect(() => { window.gc?.maj.etat().then((s) => setMajDispo(s.disponible && s.version ? s.version : '')).catch(() => {}); }, []);
   const entrer = async (ev: React.FormEvent) => {
     ev.preventDefault();
     try { onUser(await appel<User>('login', { login, mdp })); } catch (x) {
@@ -107,6 +110,7 @@ function Connexion({ onUser, dem, onChanger }: { onUser: (u: User) => void; dem:
         <label className="champ"><span>{t('mdp')}</span><input type="password" value={mdp} onChange={(ev) => setMdp(ev.target.value)} autoComplete="current-password" /></label>
         <button className="primaire" type="submit">{t('connexion')}</button>
         <p className="doux petit version">{t('version')} {dem?.version || __APP_VERSION__}</p>
+        {majDispo && <p className="doux petit">⬆ {t('mj_disponible')} : v{majDispo}</p>}
         {dem?.role === 'poste' && dem.etat && !dem.etat.joignable && <Erreur texte={dem.etat.erreur || ''} />}
         {dem?.role === 'poste' && (
           <p className="doux petit">{t('as_serveur')} : <code>{dem.serveur}</code>{' '}
