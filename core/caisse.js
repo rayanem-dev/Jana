@@ -94,15 +94,18 @@ export function creerCaisse(db, api, o) {
       autoriser(user, 'caisse');
       const tiers = tiersVente(tiers_id);
       const t = String(terme).trim();
-      const base = `SELECT a.*, t.taux AS tva_taux, COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS stock
+      const base = `SELECT a.*, t.taux AS tva_taux, COALESCE((SELECT SUM(qte) FROM stock_mouvements WHERE article_id = a.id),0) AS stock,
+        COALESCE((SELECT SUM(CASE WHEN d.type = 'AV' THEN -l.qte ELSE l.qte END) FROM lignes l JOIN documents d ON d.id = l.document_id
+          WHERE l.article_id = a.id AND d.domaine = 'V' AND d.statut = 'valide' AND d.date >= date('now','-90 days')),0) AS popularite
         FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.actif = 1 AND a.bloque_vente = 0 AND a.code <> 'DIVERS'`;
+      const ordre = 'ORDER BY popularite DESC, a.designation_fr';
       let rows; let qteDefaut = null;
       if (t) {
         const sc = api.articles_scanner({ code: t, tiers_id: tiers.id }, user);
         if (sc) { rows = q(`${base} AND a.id = ?`, sc.article_id); qteDefaut = sc.qte; } else rows = [];
-        if (!rows.length) rows = q(`${base} AND (a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.code LIKE ? OR a.reference LIKE ?) ORDER BY a.designation_fr LIMIT 60`, `%${t}%`, `%${t}%`, `%${t}%`, `%${t}%`);
+        if (!rows.length) rows = q(`${base} AND (a.designation_fr LIKE ? OR a.designation_ar LIKE ? OR a.code LIKE ? OR a.reference LIKE ?) ${ordre} LIMIT 60`, `%${t}%`, `%${t}%`, `%${t}%`, `%${t}%`);
       } else {
-        rows = q(`${base} ${famille_id ? 'AND a.famille_id = ' + Number(famille_id) : ''} ORDER BY a.designation_fr LIMIT 300`);
+        rows = q(`${base} ${famille_id ? 'AND a.famille_id = ' + Number(famille_id) : ''} ${ordre} LIMIT 300`);
       }
       return rows.map((a) => ({
         id: a.id, code: a.code, designation_fr: a.designation_fr, designation_ar: a.designation_ar, famille_id: a.famille_id,

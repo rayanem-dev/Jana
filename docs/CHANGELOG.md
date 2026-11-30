@@ -4,6 +4,9 @@ Historique des versions publiées de Jana, en langage clair (pas les messages de
 
 **À tenir à jour** : ajouter une entrée à chaque incrément de version (`package.json`), dans le même commit.
 
+## 0.8.2 — 30/11/2026
+- Caisse : les produits les plus vendus ces 90 derniers jours s'affichent maintenant en premier dans la grille (recherche et liste complète), pour retrouver plus vite les articles qui partent le plus.
+
 ## 0.8.1 — 29/11/2026
 - Correction : sur certains hébergements, les mises à jour et la sauvegarde Internet échouaient avec « Licence inconnue » alors que la licence était bien active.
 - Écran de connexion : icône ⚠️ quand une nouvelle version est disponible ; icône « Afficheur de prix » dédiée (vérification de prix par scan de code-barres), utilisable en libre-service sans se connecter.

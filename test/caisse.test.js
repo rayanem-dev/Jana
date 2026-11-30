@@ -32,6 +32,27 @@ test('recherche par code-barres, par code et par désignation', () => {
   assert.equal(api.pos_rechercher({}, caissier).length, 2);
 });
 
+test('pos_rechercher classe les articles les plus vendus (90 derniers jours) en premier', () => {
+  const { db, api, admin, caissier, stylo, cahier } = prepare();
+  api.pos_ouvrir({ fond: 1000 }, caissier);
+  // Le cahier se vend beaucoup plus que le stylo récemment : il doit passer en tête malgré l'ordre alphabétique inverse.
+  api.pos_valider_ticket({ lignes: [l(cahier, 5)], paiements: [{ mode: 'E', montant: 1200 }] }, caissier);
+  api.pos_valider_ticket({ lignes: [l(stylo, 1)], paiements: [{ mode: 'E', montant: 119 }] }, caissier);
+  assert.deepEqual(api.pos_rechercher({}, caissier).map((a) => a.id), [cahier.id, stylo.id]);
+});
+
+test('pos_rechercher ignore les ventes antérieures à 90 jours', () => {
+  const { db, api, admin, caissier, stylo, cahier } = prepare();
+  api.pos_ouvrir({ fond: 1000 }, caissier);
+  // Grosse vente de stylo mais hors fenêtre (100 jours) : ne doit pas compter.
+  const ancien = api.pos_valider_ticket({ lignes: [l(stylo, 20)], paiements: [{ mode: 'E', montant: 2400 }] }, caissier);
+  const dateAncienne = new Date(); dateAncienne.setDate(dateAncienne.getDate() - 100);
+  db.prepare('UPDATE documents SET date = ? WHERE id = ?').run(dateAncienne.toISOString().slice(0, 10), ancien.document.id);
+  // Petite vente récente de cahier, dans la fenêtre.
+  api.pos_valider_ticket({ lignes: [l(cahier, 1)], paiements: [{ mode: 'E', montant: 240 }] }, caissier);
+  assert.deepEqual(api.pos_rechercher({}, caissier).map((a) => a.id), [cahier.id, stylo.id]);
+});
+
 test('ticket en espèces : rendu, stock, caisse et bilan', () => {
   const { api, caissier, stylo, stock } = prepare();
   api.pos_ouvrir({ fond: 1000 }, caissier);
