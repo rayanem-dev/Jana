@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
 import ImportArticles from './ImportArticles';
+import type { Rapport } from '../rapports';
 import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, nomL, qfmt, useCharge, useDroit, useModule, demander } from '../ui';
 
 export type Article = { id?: number; code: string; designation_fr: string; [k: string]: any };
@@ -41,6 +43,12 @@ export default function Articles() {
   const txt = (k: string, dir?: string) => <input dir={dir} value={String(edit?.[k] ?? '')} onChange={(ev) => set(k, ev.target.value)} />;
   const nb = (k: string) => <input type="number" step="any" value={String(edit?.[k] ?? 0)} onChange={(ev) => set(k, ev.target.value)} />;
   const ouvrir = (a: Article) => { setE(''); setOnglet('general'); setEdit(a); };
+  const rapArticles: Rapport | null = liste.length ? {
+    titre: t('articles'),
+    colonnes: [t('code'), t('designation'), t('famille'), ...(voitAchat ? [t('prix_achat')] : []), t('prix_vente'), t('qte_stock'), t('statut')],
+    formats: [undefined, undefined, undefined, ...(voitAchat ? [undefined] : []), undefined, 'q' as const],
+    lignes: liste.map((a) => [a.code, langue === 'ar' && a.designation_ar ? a.designation_ar : a.designation_fr, a.famille ?? '', ...(voitAchat ? [a.cmp > 0 ? a.cmp : a.prix_achat] : []), a.prix_vente, a.suivi_stock ? a.stock : null, a.actif ? t('actif') : t('bloque')]),
+  } : null;
 
   const sauver = async (recalcul = false) => {
     try {
@@ -68,7 +76,9 @@ export default function Articles() {
       <div className="entete">
         <h1>{t('articles')}</h1>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin"><button onClick={() => setImport(true)}>{t('imp_titre')}</button><button onClick={() => setGererFamilles(true)}>{t('familles')}</button><button className="primaire" onClick={() => ouvrir(vide())}>+ {t('nouveau')}</button></div>
+        <div className="fin">
+          <BarreExport rapport={rapArticles} />
+          <button onClick={() => setImport(true)}>{t('imp_titre')}</button><button onClick={() => setGererFamilles(true)}>{t('familles')}</button><button className="primaire" onClick={() => ouvrir(vide())}>+ {t('nouveau')}</button></div>
       </div>
       <Erreur texte={err} />
       <Table<Article> lignes={liste} onClick={ouvrir} cols={[

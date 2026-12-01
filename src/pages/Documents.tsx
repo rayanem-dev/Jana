@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import BarreExport from '../BarreExport';
 import { appel, estBureau } from '../api';
 import { enLettres, nomDoc, useLangue, useT } from '../i18n';
+import type { Rapport } from '../rapports';
 import { BandeauAchats } from './AchatsAlertes';
 import SuiviCommande from './SuiviCommande';
 import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomLigne, qfmt, useCharge, useModule, demander } from '../ui';
@@ -56,6 +58,11 @@ export default function Documents({ domaine, commande, onCommandeOuverte }: { do
 
   const nouveau = (): Doc => ({ domaine, type, date: aujourdhui(), tiers_id: '', depot_id: 1, remise_pct: 0, timbre_actif: 0, lignes: [] });
   const ouvrir = async (id: number) => setOuvert(await appel('documents_lire', { id }));
+  const rapListe: Rapport | null = liste.length ? {
+    titre: `${t('journal')} — ${nomDoc(domaine, type, langue)}`,
+    colonnes: [t('ref'), t('date'), t('tiers'), t('total_ht'), t('net'), t('reste'), t('statut')],
+    lignes: liste.map((d) => [d.ref, d.date, d.tiers_nom, d.total_ht ?? 0, d.net_a_payer ?? 0, d.statut === 'valide' && ['TK', 'FA', 'FF', 'BL', 'BR'].includes(d.type) ? d.reste ?? 0 : null, d.statut === 'valide' ? t('valide') : t('brouillon')]),
+  } : null;
 
   return (
     <>
@@ -64,7 +71,7 @@ export default function Documents({ domaine, commande, onCommandeOuverte }: { do
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(e) => setRech(e.target.value)} aria-label={t('rechercher')} />
         <label>{t('date_du')} <input type="date" value={du} onChange={(e) => setDu(e.target.value)} style={{ width: 150 }} /></label>
         <label>{t('date_au')} <input type="date" value={au} onChange={(e) => setAu(e.target.value)} style={{ width: 150 }} /></label>
-        <div className="fin"><button className="primaire" onClick={() => setOuvert(nouveau())}>+ {nomDoc(domaine, type, langue)}</button></div>
+        <div className="fin"><BarreExport rapport={rapListe} periode={du || au ? `${du || '…'} → ${au || '…'}` : undefined} /><button className="primaire" onClick={() => setOuvert(nouveau())}>+ {nomDoc(domaine, type, langue)}</button></div>
       </div>
       {domaine === 'A' && <BandeauAchats />}
       <div className="onglets" role="tablist">{TYPES[domaine].map((x) => <button key={x} role="tab" aria-selected={x === type} className={x === type ? 'actif' : ''} onClick={() => setType(x)}>{nomDoc(domaine, x, langue)}</button>)}</div>

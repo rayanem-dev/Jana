@@ -1,7 +1,9 @@
 import ImportArticles from './ImportArticles';
 import { useState } from 'react';
+import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { useT } from '../i18n';
+import type { Rapport } from '../rapports';
 import { Case, Champ, Erreur, Modal, Onglets, Table, fmt, msg, useCharge, useModule, demander } from '../ui';
 
 export type Tiers = { id?: number; code: string; type: string; nom_fr: string; [k: string]: any };
@@ -44,13 +46,20 @@ export default function TiersPage({ genre, onCommander }: { genre: 'C' | 'F' | '
     </div>
   );
   const onglets = [{ cle: 'identite', titre: t('onglet_general') }, ...(commercial ? [{ cle: 'commercial', titre: t('onglet_prix') }, ...(ech ? [{ cle: 'echeancier', titre: t('echeance') }] : [])] : [])];
+  const rap: Rapport | null = liste.length ? {
+    titre: titres[genre],
+    colonnes: [t('code'), t('nom'), ...(genre === 'X' ? [t('type')] : []), t('tel'), t('ville'), ...(genre === 'X' ? [t('points_tiers')] : [t('solde'), t('solde_max')]), t('statut')],
+    lignes: liste.map((x) => [x.code, x.nom_fr, ...(genre === 'X' ? [nomType(x.type)] : []), x.tel ?? '', x.ville ?? '', ...(genre === 'X' ? [x.type === 'K' ? x.points : ''] : [x.solde ?? 0, x.solde_max || '']), x.bloque ? t('bloque') : '']),
+  } : null;
 
   return (
     <>
       <div className="entete">
         <h1>{titres[genre]}</h1>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin">{genre !== 'X' && <button onClick={() => setImporter(true)}>{t('imp_titre_tiers')}</button>}<button className="primaire" onClick={() => { setE(''); setOnglet('identite'); setEdit(vide()); }}>+ {t('nouveau')}</button></div>
+        <div className="fin">
+          <BarreExport rapport={rap} />
+          {genre !== 'X' && <button onClick={() => setImporter(true)}>{t('imp_titre_tiers')}</button>}<button className="primaire" onClick={() => { setE(''); setOnglet('identite'); setEdit(vide()); }}>+ {t('nouveau')}</button></div>
       </div>
       <Erreur texte={err} />
       <Table<Tiers> lignes={liste} onClick={(x) => { setE(''); setOnglet('identite'); setEdit(x); }} cols={[

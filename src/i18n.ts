@@ -67,6 +67,7 @@ const D1: Record<string, Entree> = {
   bloque: { fr: 'Bloqué', ar: 'محظور' },
   date: { fr: 'Date', ar: 'التاريخ' },
   ref: { fr: 'N°', ar: 'الرقم' },
+  journal: { fr: 'Journal', ar: 'السجل' },
   tiers: { fr: 'Tiers', ar: 'الطرف' },
   depot: { fr: 'Dépôt', ar: 'المخزن' },
   type: { fr: 'Type', ar: 'النوع' },
