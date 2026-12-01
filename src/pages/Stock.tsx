@@ -2,8 +2,10 @@ import { AlertesStock } from './AchatsAlertes';
 import Inventaire from './Inventaire';
 import Transfert from './Transfert';
 import { useState } from 'react';
+import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { useT } from '../i18n';
+import type { Rapport } from '../rapports';
 import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useDroit, useModule, demander } from '../ui';
 
 type S = { id: number; code: string; designation_fr: string; unite: string; prix_achat: number; cmp: number; qte: number; valeur: number; alerte: boolean; seuil_alerte: number };
@@ -59,13 +61,20 @@ function Etat() {
   const transferer = async () => { try { await appel('stock_transferer', { article_id: sel!.id, depot_source: depotCourant, depot_dest: vers, qte }); await refresh(); setE(''); setDispo(dispo - qte); setQte(Math.max(0, dispo - qte)); } catch (x) { setE(msg(x)); } };
   const pbTransfert = !(qte > 0) ? t('tr_invalide') : qte > dispo + 1e-9 ? t('tr_insuffisant').replace('{n}', qfmt(dispo)) : '';
   const nouveauDepot = async () => { const n = await demander(t('depot')); if (n) { await appel('depots_enregistrer', { nom_fr: n }); rechD(); } };
+  const rap: Rapport | null = liste.length ? {
+    titre: t('stock'),
+    colonnes: [t('code'), t('designation'), t('qte_stock'), t('seuil'), ...(voitAchat ? [t('cmp'), t('valeur')] : [])],
+    formats: [undefined, undefined, 'q', 'q', ...(voitAchat ? [undefined, undefined] : [])],
+    lignes: liste.map((s) => [s.code, s.designation_fr, s.qte, s.seuil_alerte || null, ...(voitAchat ? [s.cmp > 0 ? s.cmp : s.prix_achat, s.valeur] : [])]),
+    resume: [[t('valeur'), fmt(valeur)]],
+  } : null;
   return (
     <>
       <div className="entete">
         <select style={{ width: 200 }} value={depot} onChange={(ev) => setDepot(ev.target.value ? Number(ev.target.value) : '')} aria-label={t('depot')}><option value="">{t('tout')}</option>{depots.map((d) => <option key={d.id} value={d.id}>{d.nom_fr}</option>)}</select>
         <button onClick={nouveauDepot}>+ {t('depot')}</button>
         <input className="recherche" placeholder={t('rechercher')} value={rech} onChange={(ev) => setRech(ev.target.value)} aria-label={t('rechercher')} />
-        <div className="fin"><strong>{t('valeur')} : {fmt(valeur)}</strong></div>
+        <div className="fin" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><strong>{t('valeur')} : {fmt(valeur)}</strong><BarreExport rapport={rap} /></div>
       </div>
       <Erreur texte={err} />
       <Table<S> lignes={liste} onClick={ouvrir} cols={[

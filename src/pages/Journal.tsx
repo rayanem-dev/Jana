@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { useT } from '../i18n';
+import type { Rapport } from '../rapports';
 import { Erreur, Table, msg } from '../ui';
 
 type J = { id: number; quand: string; login?: string | null; action: string; entite?: string | null; ref?: string | null; detail: unknown };
@@ -17,6 +19,11 @@ export default function Journal() {
   useEffect(() => { charger(); }, [charger]);
   const libelle = (a: string) => { const k = `ja_${a}`; const v = t(k); return v === k ? a : v; };
   const resume = (d: unknown) => (d == null ? '' : typeof d === 'string' ? d : JSON.stringify(d).replace(/[{}"]/g, '').slice(0, 160));
+  const rap: Rapport | null = liste.length ? {
+    titre: t('ja_titre'),
+    colonnes: [t('date'), t('login'), t('ja_action'), t('ref'), t('description')],
+    lignes: liste.map((j) => [j.quand.slice(0, 16), j.login ?? '', libelle(j.action), j.ref ?? '', resume(j.detail)]),
+  } : null;
   return (
     <div className="graphe">
       <Erreur texte={e} />
@@ -27,6 +34,7 @@ export default function Journal() {
         <label className="champ"><span>{t('ja_action')}</span><select value={f.action} onChange={(ev) => setF({ ...f, action: ev.target.value })}><option value="">—</option>{meta.actions.map((a) => <option key={a.action} value={a.action}>{libelle(a.action)} ({a.n})</option>)}</select></label>
         <label className="champ"><span>{t('login')}</span><select value={f.login} onChange={(ev) => setF({ ...f, login: ev.target.value })}><option value="">—</option>{meta.utilisateurs.map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label className="champ"><span>{t('rechercher')}</span><input value={f.recherche} onChange={(ev) => setF({ ...f, recherche: ev.target.value })} /></label>
+        <BarreExport rapport={rap} periode={f.du || f.au ? `${f.du || '…'} → ${f.au || '…'}` : undefined} />
       </div>
       <Table<J> lignes={liste} cols={[
         { titre: t('date'), rendu: (j) => j.quand.slice(0, 16) }, { titre: t('login'), rendu: (j) => j.login ?? '' },

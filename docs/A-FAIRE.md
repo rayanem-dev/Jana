@@ -3,7 +3,7 @@
 > À lire en premier par toute nouvelle session (autre compte Claude ou GitHub). Ce fichier est la mémoire du projet : l'état, les consignes du propriétaire et le reste à faire, par priorité. Le mettre à jour à chaque fin de session.
 
 ## Le projet
-**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.9.1**.
+**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.9.2**.
 - `core/` : noyau métier testé (aucune règle de calcul seulement dans l'interface). `src/` : interface. `electron/` : application de bureau, réseau multi-postes, licence, sauvegardes, mises à jour. `server/` : API réseau. `service/` : **service en ligne** `https://jana.jawladev.com` (PHP + MySQL : licences, démonstration, mises à jour, sauvegardes Internet, administration `/admin`).
 - Lire aussi : `REPRISE.md` (état général), `docs/SERVICE.md` (service en ligne), `docs/CONTRAT-LICENCE.md` (licences, mises à jour, sauvegarde Internet), `docs/FEUILLE-DE-ROUTE.md`, `docs/CHANGELOG.md` (**journal des versions, en langage clair — à tenir à jour à chaque incrément de version, servira de base à une page « nouveautés » publique**).
 
@@ -179,3 +179,17 @@ Le domaine « Listes à exporter aussi » du catalogue : `BarreExport` branché 
 - Nouveaux rapports du catalogue qui n'existent encore nulle part (pas une simple exposition d'une liste déjà affichée) : balance âgée combinée clients+fournisseurs présentée comme un vrai rapport (aujourd'hui seulement par `rapport_anciennete`, un sens à la fois), relevé de compte d'un tiers (`tiers_releve` existe côté noyau mais pas encore de bouton export dans la fiche tiers), rapports de stock (mouvements, rotation/couverture déjà dans Analyses mais pas fiche de stock par article, ruptures, péremptions), rapports caisse par vendeur/caissier, rapports de contrôle/audit (`Journal.tsx` n'a pas encore `BarreExport`), finances/trésorerie (journal de caisse, recettes/dépenses par période).
 - La vraie page « centre de rapports » (recherche, catégories, favoris) à la place des onglets actuels de `Rapports.tsx` — toujours pas commencée, reste utile seulement quand il y aura beaucoup plus de rapports qu'aujourd'hui.
 - `Journal.tsx` (journal d'audit) et `Stock.tsx` n'ont pas encore `BarreExport` — candidats évidents pour la suite immédiate.
+
+### Fait le 01/12/2026 (version 0.9.2, lot 2 — étape 2) : export sur Stock et Journal d'audit
+- **Stock** (onglet « état », `Etat()` dans `Stock.tsx`) : export de l'état valorisé par dépôt/recherche, avec la valeur totale en carte de synthèse ; colonne coût moyen pondéré + valeur masquée si `voir_prix_achat` absent, comme à l'écran.
+- **Journal d'audit** (`Journal.tsx`, Paramètres → Journal d'audit) : export de la liste filtrée (période, action, utilisateur, recherche).
+- Testé comme les étapes précédentes : `tsc`, build, 128/128 tests, parcours navigateur réel (Playwright) sur Stock, Rapports/Analyses et Journal — Excel téléchargé et relu, aucune erreur console. Captures gardées, mise en page cohérente avec le reste.
+
+**État du lot 2 à ce stade** : toutes les listes/pages existantes qui affichent un tableau de données ont maintenant Excel/PDF (Analyses×5, Marges, Export comptable, Articles, Clients/Fournisseurs/Autres tiers, Ventes/Achats, Stock, Journal d'audit). Il ne reste **que des rapports qui n'existent nulle part encore** (pas une page à équiper, une vraie requête à écrire) :
+- Balance âgée combinée clients+fournisseurs en un seul rapport (aujourd'hui `rapport_anciennete` ne fait qu'un sens à la fois, C ou F).
+- Relevé de compte d'un tiers exportable (le calcul `tiers_releve` existe côté noyau — utilisé où ? à vérifier — mais pas de bouton export dans la fiche tiers).
+- Rapports stock plus poussés : fiche de stock d'un article (carte), ruptures/ stocks sous seuil en tant que rapport (existe en alerte dans `AlertesStock`, pas en export), péremptions (DLC), numéros de série/garanties (`Series` dans `Stock.tsx` n'a pas encore d'export), analyse ABC.
+- Caisse par vendeur/caissier (ventes, panier moyen, remises, écarts) — l'État Z existe par session, pas encore agrégé par caissier sur une période.
+- Finances/trésorerie : recettes/dépenses par période et par mode, flux de trésorerie, chèques à encaisser — `Tresorerie.tsx` pas encore regardé.
+- Contrôle au-delà du journal brut : opérations sensibles mises en avant, connexions échouées, accès par profil (nécessite d'ajouter ces événements au journal s'ils n'y sont pas déjà, puis des filtres dédiés).
+- La vraie page « centre de rapports » (recherche, catégories, favoris) à la place des onglets actuels de `Rapports.tsx` — toujours pas commencée, deviendra utile une fois ces nouveaux rapports ajoutés.
