@@ -273,6 +273,8 @@ export const D2: Record<string, E> = {
   ta_par_caissier: t('Caissier', 'الصرّاف'),
   ta_par_fournisseur: t('Fournisseur', 'المورد'),
   ta_exporter: t('Exporter (Excel)', 'تصدير (إكسل)'),
+  ta_pdf: t('Exporter (PDF)', 'تصدير (PDF)'),
+  ta_edite_le: t('Édité le', 'حُرِّر في'),
   ta_imprimer: t('Imprimer / PDF', 'طباعة / PDF'),
   ta_part: t('Part', 'الحصة'),
   ta_documents: t('Documents', 'الوثائق'),

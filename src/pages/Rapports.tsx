@@ -2,9 +2,11 @@ import Analyses from './Analyses';
 import { ChargesPertesCoffre, EtatZ } from './JourneeCaisse';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { barres } from '../code128';
 import { useT } from '../i18n';
+import type { Rapport } from '../rapports';
 import { Erreur, Onglets, Table, fmt, msg, useCharge, useDroit, useModule } from '../ui';
 
 type M = { cle: number; libelle: string; code: string; qte: number; ca_ht: number; cout: number; marge: number; taux_marge: number };
@@ -43,11 +45,19 @@ function Marges() {
   const [du, setDu] = useState(''); const [au, setAu] = useState(''); const [par, setPar] = useState<'article' | 'famille'>('article');
   const [l, , err] = useCharge<M[]>(() => appel('rapport_marges', { du: du || undefined, au: au || undefined, par }), [du, au, par], []);
   const tot = l.reduce((s, x) => ({ ca: s.ca + x.ca_ht, marge: s.marge + x.marge }), { ca: 0, marge: 0 });
+  const rap: Rapport | null = l.length ? {
+    titre: `${t('marges')} — ${par === 'article' ? t('par_article') : t('par_famille')}`,
+    colonnes: [t('code'), t('designation'), t('qte'), t('ca_ht'), t('cout'), t('marge'), t('taux_marge')],
+    formats: [undefined, undefined, 'q', undefined, undefined, undefined, 'pct'],
+    lignes: l.map((x) => [x.code, x.libelle, x.qte, x.ca_ht, x.cout, x.marge, x.taux_marge]),
+    resume: [[t('marge'), `${fmt(tot.marge)} (${tot.ca ? fmt((tot.marge / tot.ca) * 100) : '0,00'} %)`]],
+  } : null;
   return (
     <>
       <div className="entete"><Periode du={du} au={au} setDu={setDu} setAu={setAu} />
         <select style={{ width: 160 }} value={par} onChange={(e) => setPar(e.target.value as 'article' | 'famille')}><option value="article">{t('par_article')}</option><option value="famille">{t('par_famille')}</option></select>
-        <div className="fin"><strong>{t('marge')} : {fmt(tot.marge)} ({tot.ca ? fmt((tot.marge / tot.ca) * 100) : '0,00'} %)</strong></div></div>
+        <div className="fin" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><strong>{t('marge')} : {fmt(tot.marge)} ({tot.ca ? fmt((tot.marge / tot.ca) * 100) : '0,00'} %)</strong>
+          <BarreExport rapport={rap} periode={`${du} → ${au}`} /></div></div>
       <Erreur texte={err} />
       <Table<M & { id: number }> lignes={l.map((x) => ({ ...x, id: x.cle }))} cols={[
         { titre: t('code'), rendu: (x) => x.code }, { titre: t('designation'), rendu: (x) => x.libelle }, { titre: t('qte'), num: true, rendu: (x) => x.qte },
@@ -67,11 +77,21 @@ function ExportCompta() {
     const blob = new Blob(['﻿', r.csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ecritures-${du || 'debut'}-${au || 'fin'}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
+  // Le CSV comptable (format réglementaire exact) reste téléchargeable tel quel ; Excel/PDF génériques s'ajoutent pour la lecture et l'impression.
+  const rap: Rapport | null = r?.lignes.length ? {
+    titre: t('export_compta'),
+    colonnes: [t('date'), 'Jnl', t('ref'), t('compte'), t('libelle'), t('debit'), t('credit')],
+    lignes: r.lignes.map((x) => [x.date, x.journal, x.piece, x.compte, x.libelle, x.debit || null, x.credit || null]),
+    resume: [[t('debit'), fmt(r.total.debit)], [t('credit'), fmt(r.total.credit)]],
+  } : null;
   return (
     <>
       <div className="entete"><Periode du={du} au={au} setDu={setDu} setAu={setAu} />
         {r && <span className={`etiquette ${r.equilibre ? 'ok' : 'alerte'}`}>{r.equilibre ? t('equilibre') : t('desequilibre')} · {fmt(r.total.debit)} / {fmt(r.total.credit)}</span>}
-        <div className="fin"><button className="primaire" onClick={telecharger} disabled={!r?.lignes.length}>{t('telecharger')}</button></div></div>
+        <div className="fin" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button className="primaire" onClick={telecharger} disabled={!r?.lignes.length}>{t('telecharger')}</button>
+          <BarreExport rapport={rap} periode={`${du || '…'} → ${au || '…'}`} />
+        </div></div>
       <Erreur texte={err} />
       <Table<Compta['lignes'][0] & { id?: number }> lignes={r?.lignes ?? []} cols={[
         { titre: t('date'), rendu: (x) => x.date }, { titre: 'Jnl', rendu: (x) => x.journal }, { titre: t('ref'), rendu: (x) => x.piece }, { titre: t('compte'), rendu: (x) => x.compte },

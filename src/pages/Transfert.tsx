@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
 import { Champ, Erreur, Modal, msg, qfmt, useCharge } from '../ui';
-import { exporterCsv } from './Analyses';
+import { exporterCsv } from '../rapports';
 
 type S = { id: number; code: string; designation_fr: string; unite: string; qte: number };
 type Bon = { date: string; source_nom: string; dest_nom: string; lignes: { article_id: number; code: string; designation_fr: string; unite: string; qte: number }[] };

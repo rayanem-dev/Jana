@@ -176,6 +176,16 @@ button.gros { min-height: 52px; font-size: 16px; padding: 10px 18px; }
 .impression.modele3 .signatures { display: flex; justify-content: space-between; margin-top: 40px; }
 .impression.modele3 .signatures div { width: 40%; border-top: 1px solid #000; text-align: center; padding-top: 6px; }
 
+/* Gabarit d'impression générique des rapports (centre de rapports, Analyses, marges, export comptable...) */
+.impression.rapport .tete { align-items: flex-start; }
+.impression.rapport .tete .droite { text-align: end; }
+.impression.rapport .titre-rapport { font-weight: 700; font-size: 15px; }
+.impression.rapport .cartes { display: flex; gap: 14px; margin: 10px 0; flex-wrap: wrap; }
+.impression.rapport .carte { border: 1px solid #444; border-radius: 4px; padding: 6px 10px; }
+.impression.rapport .carte .lib { font-size: 10px; opacity: .8; }
+.impression.rapport .carte .val { font-weight: 700; }
+.impression.rapport .pied { margin-top: 14px; font-size: 10px; opacity: .8; }
+
 /* Étiquettes de prix (impression) */
 .impression.etiquettes { display: none; }
 @media print {

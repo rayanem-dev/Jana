@@ -182,7 +182,7 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
   }, [acces, modules, choisi]); // eslint-disable-line react-hooks/exhaustive-deps
   const [cmdFourn, setCmdFourn] = useState<number | null>(null);   // « Nouvelle commande » lancée depuis un fournisseur
   return (
-    <AppCtx.Provider value={{ modules, droits }}>
+    <AppCtx.Provider value={{ modules, droits, user: { nom: user.nom, login: user.login, role: user.role } }}>
       <div className="appli">
         <nav className="lateral" aria-label="Navigation">
           <div className="logo"><Marque /></div>

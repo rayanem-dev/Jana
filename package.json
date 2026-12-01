@@ -1,7 +1,7 @@
 {
   "name": "jana",
   "productName": "Jana",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "description": "Jana : gestion commerciale et caisse pour supérettes et commerces de proximité",
   "private": true,
   "type": "module",
@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "basic-ftp": "^6.2.6",
+    "exceljs": "^4.4.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -4,6 +4,10 @@ Historique des versions publiées de Jana, en langage clair (pas les messages de
 
 **À tenir à jour** : ajouter une entrée à chaque incrément de version (`package.json`), dans le même commit.
 
+## 0.9.0 — 01/12/2026
+- Nouveau : export Excel (.xlsx) et PDF ajoutés aux rapports de gestion (ventes, achats, stock, TVA, créances, marges) et à l'export comptable, avec totaux et mise en page soignée (en-tête magasin, période, utilisateur, date).
+- Première étape d'un centre de rapports plus complet à venir.
+
 ## 0.8.2 — 30/11/2026
 - Caisse : les produits les plus vendus ces 90 derniers jours s'affichent maintenant en premier dans la grille (recherche et liste complète), pour retrouver plus vite les articles qui partent le plus.
 
