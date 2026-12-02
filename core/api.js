@@ -14,6 +14,7 @@ import { creerReception } from './reception.js';
 import { creerJournee } from './journee.js';
 import { creerAnalyse } from './analyse.js';
 import { creerProfils } from './profils.js';
+import { creerCheques } from './cheques.js';
 import { creerBoutique } from './boutique.js';
 
 export const TYPES = {
@@ -611,11 +612,12 @@ export function creerApi(db) {
   Object.assign(api, creerJournee(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext }));
   Object.assign(api, creerAnalyse(db, api, { autoriser, q, un, erreur, aujourdhui, ext }));
   Object.assign(api, creerProfils(db, api, { autoriser, q, un, run, erreur, ext, ROLES_MODULES, DROITS_ROLE }));
+  Object.assign(api, creerCheques(db, api, { autoriser, q, un, run, erreur, aujourdhui, ext }));
   Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).
-  const AFFAIRES = /^(documents|reglements|commande|reception|charge|perte|coffre|inventaire|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice)_/;
-  const ECRITURES = /(enregistrer|ouvrir|compter|cloturer|importer|ajouter|declarer|mouvement|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer)/;
+  const AFFAIRES = /^(documents|reglements|commande|reception|charge|perte|coffre|inventaire|articles?|tiers|stock|pos|familles|lots|series|kits|marques|groupes|specialites|depots|comptes|promotions|bons|cloture|exercice|cheque)_/;
+  const ECRITURES = /(enregistrer|ouvrir|compter|cloturer|importer|ajouter|declarer|mouvement|solder|depuis_commande|produit_inconnu|completer|fusionner|rejouer|demarrage_importer|valider|devalider|annuler|ouvrir|echange|transformer|ajuster|transferer|generer|supprimer|importer|reprendre|attente|recalculer|statut|modifier)/;
   for (const [nom, f] of Object.entries(api)) {
     if (typeof f === 'function' && /^export_/.test(nom)) api[nom] = (...a) => { if (api._lic.essai) erreur('Export indisponible dans la version d\'essai'); return f(...a); };
     if (typeof f === 'function' && AFFAIRES.test(nom) && ECRITURES.test(nom)) {

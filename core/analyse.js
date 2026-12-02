@@ -180,16 +180,18 @@ export function creerAnalyse(db, api, o) {
       return { periode: p, ouverture, cloture: solde, total_entrees: r2(lignes.reduce((t, l) => t + l.entrees, 0)), total_sorties: r2(lignes.reduce((t, l) => t + l.sorties, 0)), lignes };
     },
 
-    /** Chèques reçus (clients) et émis (fournisseurs) sur la période. Jana n'enregistre pas la remise en banque : la liste est celle des règlements par chèque. */
-    rapport_cheques({ du, au } = {}, user) {
+    /** Suivi des chèques sur la période : statut (reçu, remis en banque, encaissé, impayé), échéance, banque ; totaux par statut. */
+    rapport_cheques({ du, au, statut } = {}, user) {
       autoriser(user, 'tresorerie');
       if (!ext.droit(user, 'voir_finances')) erreur('Accès refusé : trésorerie');
       const p = periodePar(du, au);
-      const lignes = q(`SELECT r.date, r.sens, COALESCE(t.nom_fr, '—') AS tiers, t.nom_ar AS tiers_ar, COALESCE(r.num_piece, '') AS piece, r.montant, c.nom_fr AS compte
-        FROM reglements r JOIN comptes c ON c.id = r.compte_id LEFT JOIN tiers t ON t.id = r.tiers_id WHERE r.mode = 'C' AND r.date BETWEEN ? AND ? ORDER BY r.date, r.id`, p.du, p.au)
-        .map((r) => ({ ...r, montant: r2(r.montant) }));
-      const somme = (s) => r2(lignes.filter((l) => l.sens === s).reduce((t, l) => t + l.montant, 0));
-      return { periode: p, recus: somme('E'), emis: somme('S'), lignes };
+      const lignes = api.cheques_liste({ du: p.du, au: p.au, statut }, user);
+      const somme = (f) => r2(lignes.filter(f).reduce((t, l) => t + l.montant, 0));
+      return {
+        periode: p, lignes,
+        recus: somme((l) => l.sens === 'E'), emis: somme((l) => l.sens === 'S'),
+        a_encaisser: somme((l) => l.sens === 'E' && l.a_traiter), encaisses: somme((l) => l.sens === 'E' && l.statut === 'encaisse'), impayes: somme((l) => l.sens === 'E' && l.statut === 'impaye'),
+      };
     },
 
     /** Créances et dettes par ancienneté (courant, 1-30, 31-60, plus de 60 jours) : de quoi relancer ou payer dans l'ordre. */
@@ -282,6 +284,7 @@ export function creerAnalyse(db, api, o) {
         ORDER BY d.date LIMIT 8`, ajouterJours(aujourd, -7)).map((r) => ({ ...r, jours: ecartJours(r.date, aujourd) }));
       const ecarts = q("SELECT s.id, substr(s.ouvert_le, 1, 10) AS date, COALESCE(u.nom, u.login) AS caissier, s.ecart FROM sessions_caisse s JOIN users u ON u.id = s.user_id WHERE s.ecart IS NOT NULL AND ABS(s.ecart) > 0.005 AND substr(s.ouvert_le, 1, 10) BETWEEN ? AND ? ORDER BY ABS(s.ecart) DESC LIMIT 8", p.du, p.au);
 
+      const chq = ext.droit(user, 'voir_finances') && ext.modulesDe(user).some((m) => m === '*' || m === 'tresorerie' || m === 'tresorerie:lecture') ? api.cheques_resume({}, admin) : null;
       const base = api.tableau_de_bord({}, admin);
       const peutBase = !!ext.droit(user, 'voir_finances');
       return {
@@ -290,7 +293,7 @@ export function creerAnalyse(db, api, o) {
         courbe, courbe_prec: courbePrec, heures, produits, familles, caissiers, clients,
         creances: peutBase ? creances : [], dettes: peutBase ? dettes : [],
         finances: peutBase ? { creances: base.creances, dettes: base.dettes, tresorerie: base.tresorerie, valeur_stock: marges ? base.valeur_stock : null, factures_impayees: base.factures_impayees } : null,
-        alertes: { stock_bas: bas.map((r) => ({ ...r, stock: r2(r.stock) })), nb_ruptures: nbRuptures, stock_negatif: negatifs, dormants, commandes_retard: retard, ecarts_caisse: ecarts },
+        alertes: { stock_bas: bas.map((r) => ({ ...r, stock: r2(r.stock) })), nb_ruptures: nbRuptures, stock_negatif: negatifs, dormants, commandes_retard: retard, ecarts_caisse: ecarts, cheques: chq ? { echus: chq.echus, impayes: chq.impayes, a_encaisser: chq.a_encaisser } : null },
       };
     },
   };

@@ -76,8 +76,51 @@ test('trésorerie : recettes, dépenses, flux et chèques cohérents avec le sol
   assert.equal(f.cloture, solde, 'le solde de clôture du flux est celui du compte');
   assert.equal(f.total_entrees - f.total_sorties, f.cloture - f.ouverture);
   const ch = api.rapport_cheques({}, admin);
-  assert.deepEqual([ch.recus, ch.emis, ch.lignes.length, ch.lignes[0].piece], [357, 0, 1, 'CHQ-001']);
+  assert.deepEqual([ch.recus, ch.emis, ch.lignes.length, ch.lignes[0].num_piece], [357, 0, 1, 'CHQ-001']);
   assert.throws(() => api.rapport_recettes({}, cai), /Accès refusé/, 'la caisse ne voit pas la trésorerie');
   assert.throws(() => api.rapport_recettes({ par: 'xx' }, admin), /inconnu/);
   void db;
+});
+
+test('chèques : suivi reçu → remis → encaissé, impayé avec annulation de son effet, échéance, historique', () => {
+  const { api, admin, a, cai } = prepare();
+  const client = api.tiers_enregistrer({ code: 'C1', type: 'C', nom_fr: 'Client' }, admin);
+  const facture = () => api.documents_valider({ id: api.documents_enregistrer({ type: 'FA', tiers_id: client.id, lignes: [{ article_id: a.id, qte: 3, prix_ht: 100, tva_taux: 19 }] }, admin).id }, admin);   // 357 TTC
+  const soldeClient = () => api.tiers_solde({ id: client.id }, admin).solde; const soldeCompte = () => api.compte_solde({ id: 1 });
+  const f1 = facture(); const f2 = facture();
+  const avantClient = soldeClient(); const avantCompte = soldeCompte();
+  const cheque = (fac, piece, extra = {}) => api.reglements_enregistrer({ tiers_id: client.id, compte_id: 1, sens: 'E', mode: 'C', num_piece: piece, montant: 357, documents: [{ document_id: fac.id, montant: 357 }], ...extra }, admin);
+  const c1 = cheque(f1, 'CHQ-1', { cheque_echeance: '2020-01-01', cheque_banque: 'BNA' });
+  assert.equal(c1.cheque_statut, 'recu', 'un chèque saisi est « reçu » d\'office');
+  assert.equal(api.documents_lire({ id: f1.id }, admin).reste, 0, 'la facture est payée par le chèque');
+  const ligne = () => api.cheques_liste({}, admin).find((x) => x.id === c1.id);
+  assert.deepEqual([ligne().statut, ligne().echeance, ligne().banque, ligne().echu], ['recu', '2020-01-01', 'BNA', true]);
+  assert.deepEqual(api.cheques_resume({}, admin).echus, { nb: 1, montant: 357 });
+  assert.throws(() => api.cheque_statut({ id: c1.id, statut: 'recu' }, admin), /Statut inconnu/);
+  assert.throws(() => api.cheque_statut({ id: c1.id, statut: 'n\'importe quoi' }, admin), /Statut inconnu/);
+  assert.equal(api.cheque_statut({ id: c1.id, statut: 'remis', note: 'bordereau 12' }, admin).statut, 'remis');
+  assert.throws(() => api.reglements_supprimer({ id: c1.id }, admin), /suivi/, 'un chèque remis ne se supprime plus');
+  assert.equal(api.cheque_statut({ id: c1.id, statut: 'encaisse' }, admin).statut, 'encaisse');
+  assert.throws(() => api.cheque_statut({ id: c1.id, statut: 'remis' }, admin), /ne peut pas passer/, 'pas de retour en arrière');
+  assert.throws(() => api.cheque_modifier({ id: c1.id, echeance: '2030-01-01' }, admin), /déjà encaissé/);
+  assert.deepEqual(api.cheque_historique({ id: c1.id }, admin).map((h) => h.statut), ['recu', 'remis', 'encaisse']);
+  assert.equal(api.cheques_resume({}, admin).a_encaisser.nb, 0);
+  // un second chèque, sans banque : la remise exige la banque ; puis il revient impayé
+  const c2 = cheque(f2, 'CHQ-2');
+  assert.throws(() => api.cheque_statut({ id: c2.id, statut: 'remis' }, admin), /banque/);
+  assert.equal(api.cheque_modifier({ id: c2.id, echeance: '2030-05-05', banque: 'CPA' }, admin).echeance, '2030-05-05');
+  assert.equal(api.cheques_resume({}, admin).a_encaisser.montant, 357);
+  assert.equal(soldeClient(), avantClient - 714 + 0, 'les deux chèques ont soldé les deux factures');
+  const apres = api.cheque_statut({ id: c2.id, statut: 'impaye', note: 'sans provision' }, admin);
+  assert.equal(apres.statut, 'impaye');
+  assert.equal(api.documents_lire({ id: f2.id }, admin).reste, 357, 'la facture redevient à payer');
+  assert.equal(soldeClient(), avantClient - 357, 'le client redoit le chèque impayé');
+  assert.equal(soldeCompte(), avantCompte + 357, 'seul le chèque encaissé reste sur le compte');
+  assert.deepEqual(api.cheques_liste({}, admin).map((x) => x.statut).sort(), ['encaisse', 'impaye'], 'la contre-écriture n\'est pas un chèque de plus');
+  assert.deepEqual([api.cheques_resume({}, admin).impayes.nb, api.cheques_resume({}, admin).impayes.montant], [1, 357]);
+  assert.equal(api.rapport_cheques({}, admin).impayes, 357);
+  assert.ok(api.analyse_tableau({}, admin).alertes.cheques, 'l\'alerte chèques figure au tableau de bord');
+  assert.throws(() => api.cheque_statut({ id: c2.id, statut: 'encaisse' }, admin), /ne peut pas passer/);
+  assert.throws(() => api.cheques_liste({}, cai), /Accès refusé/, 'la caisse n\'a pas la trésorerie');
+  assert.throws(() => api.reglements_enregistrer({ compte_id: 1, sens: 'E', mode: 'C', montant: 10, cheque_echeance: 'demain' }, admin), /échéance invalide/);
 });

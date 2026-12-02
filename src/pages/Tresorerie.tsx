@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
-import { Champ, Erreur, Modal, Table, aujourdhui, fmt, msg, nomL, useCharge } from '../ui';
+import { Champ, Erreur, Modal, Onglets, Table, aujourdhui, fmt, msg, nomL, useCharge } from '../ui';
+import Cheques from './Cheques';
 import type { Tiers } from './Tiers';
 
 type Compte = { id: number; nom_fr: string; nom_ar?: string; type: string; solde: number; solde_initial: number };
-type Reg = { id?: number; date: string; tiers_id: number | null; compte_id: number; sens: 'E' | 'S'; mode: string; montant: number; num_piece?: string; libelle?: string; tiers_nom?: string; compte_nom?: string; affecte?: number; documents?: { document_id: number; montant: number }[] };
+type Reg = { cheque_echeance?: string | null; cheque_banque?: string | null; id?: number; date: string; tiers_id: number | null; compte_id: number; sens: 'E' | 'S'; mode: string; montant: number; num_piece?: string; libelle?: string; tiers_nom?: string; compte_nom?: string; affecte?: number; documents?: { document_id: number; montant: number }[] };
 type Impaye = { id: number; ref: string; date: string; type: string; net_a_payer: number; reste: number };
 
 export default function Tresorerie() {
@@ -16,6 +17,7 @@ export default function Tresorerie() {
   const [liste, recharger, err] = useCharge<Reg[]>(() => appel('reglements_liste', compteId ? { compte_id: compteId } : {}), [compteId], []);
   const [edit, setEdit] = useState<Reg | null>(null);
   const [compteEdit, setCompteEdit] = useState<Partial<Compte> | null>(null);
+  const [onglet, setOnglet] = useState('reglements');
   const modes: Record<string, string> = { E: t('especes'), C: t('cheque'), V: t('virement'), B: t('carte') };
   const maj = () => { recharger(); rechC(); };
   const total = comptes.reduce((s, c) => s + c.solde, 0);
@@ -34,12 +36,16 @@ export default function Tresorerie() {
           <div className="lib">{c.type === 'B' ? t('banque') : t('caisse')} — {nomL(c, langue)}</div><div className="val">{fmt(c.solde)}</div></div>)}
         <div className="carte"><div className="lib">{t('total_ht').replace(' HT', '')}</div><div className="val">{fmt(total)}</div></div>
       </div>
+      <Onglets liste={[{ cle: 'reglements', titre: t('reglements') }, { cle: 'cheques', titre: t('ch_onglet') }]} actif={onglet} onChange={setOnglet} />
+      {onglet === 'cheques' && <Cheques onChange={maj} />}
+      {onglet === 'reglements' && <>
       <Erreur texte={err} />
       <Table<Reg & { id: number }> lignes={liste as (Reg & { id: number })[]} onClick={(r) => setEdit(r)} cols={[
         { titre: t('date'), rendu: (r) => r.date }, { titre: t('tiers'), rendu: (r) => r.tiers_nom ?? '' }, { titre: t('compte'), rendu: (r) => r.compte_nom ?? '' },
         { titre: t('mode'), rendu: (r) => modes[r.mode] }, { titre: t('piece'), rendu: (r) => r.num_piece ?? '' }, { titre: t('libelle'), rendu: (r) => r.libelle ?? '' },
         { titre: t('encaissement'), num: true, rendu: (r) => (r.sens === 'E' ? fmt(r.montant) : '') }, { titre: t('decaissement'), num: true, rendu: (r) => (r.sens === 'S' ? fmt(r.montant) : '') },
       ]} />
+      </>}
       {edit && <FormReglement reg={edit} comptes={comptes} onClose={() => { setEdit(null); maj(); }} />}
       {compteEdit && <FormCompte c={compteEdit} onClose={() => { setCompteEdit(null); maj(); }} />}
     </>
@@ -90,6 +96,7 @@ function FormReglement({ reg, comptes, onClose }: { reg: Reg; comptes: Compte[];
         <Champ label={t('mode')}><select value={r.mode} onChange={(ev) => setR({ ...r, mode: ev.target.value })}><option value="E">{t('especes')}</option><option value="C">{t('cheque')}</option><option value="V">{t('virement')}</option><option value="B">{t('carte')}</option></select></Champ>
         <Champ label={t('montant')}><input type="number" step="any" value={r.montant} onChange={(ev) => setR({ ...r, montant: Number(ev.target.value) })} /></Champ>
         <Champ label={t('piece')}><input value={r.num_piece ?? ''} onChange={(ev) => setR({ ...r, num_piece: ev.target.value })} /></Champ>
+        {r.mode === 'C' && !r.id && <><Champ label={t('ch_echeance')}><input type="date" value={r.cheque_echeance ?? ''} onChange={(ev) => setR({ ...r, cheque_echeance: ev.target.value })} /></Champ><Champ label={t('ch_banque')}><input value={r.cheque_banque ?? ''} onChange={(ev) => setR({ ...r, cheque_banque: ev.target.value })} /></Champ></>}
         <Champ label={t('libelle')}><input value={r.libelle ?? ''} onChange={(ev) => setR({ ...r, libelle: ev.target.value })} /></Champ>
       </div>
       {!r.id && impayes.length > 0 && (

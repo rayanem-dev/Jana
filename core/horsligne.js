@@ -8,7 +8,7 @@ import { transaction } from './db.js';
 import { SCEAU_HL } from './caisse.js';
 
 // Données qui ne quittent jamais le serveur : historique, comptes, coûts, fournisseurs.
-const A_VIDER = ['reglement_docs', 'reglements', 'lignes', 'documents', 'sessions_caisse', 'ventes_attente', 'bons_achat', 'clotures', 'numeros_serie', 'lots', 'article_fournisseurs', 'postes', 'postes_journal', 'compteurs', 'hors_ligne_recus', 'users'];
+const A_VIDER = ['cheque_historique', 'reglement_docs', 'reglements', 'lignes', 'documents', 'sessions_caisse', 'ventes_attente', 'bons_achat', 'clotures', 'numeros_serie', 'lots', 'article_fournisseurs', 'postes', 'postes_journal', 'compteurs', 'hors_ligne_recus', 'users'];
 
 export function creerHorsLigne(db, api, o) {
   const { autoriser, params, un, run } = o;

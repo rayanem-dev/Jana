@@ -68,9 +68,12 @@ export default function Analyses() {
         serie: r.lignes.map((l) => ({ k: l.k, ca: l.solde })), resume: [[t('tr_ouverture'), fmt(r.ouverture)], [t('tr_entrees'), fmt(r.total_entrees)], [t('tr_sorties'), fmt(r.total_sorties)], [t('tr_cloture'), fmt(r.cloture)]] };
     }
     if (type === 'cheques') {
-      const r = await appel<{ recus: number; emis: number; lignes: { date: string; sens: string; tiers: string; tiers_ar?: string | null; piece: string; montant: number; compte: string }[] }>('rapport_cheques', { du, au });
-      return { titre: t('ta_r_cheques'), colonnes: [t('date'), t('type'), t('tiers'), t('tr_piece'), t('compte'), t('tr_montant')], lignes: r.lignes.map((l) => [l.date, l.sens === 'E' ? t('tr_recu') : t('tr_emis'), langue === 'ar' && l.tiers_ar ? l.tiers_ar : l.tiers, l.piece, l.compte, l.montant]),
-        resume: [[t('tr_cheques_recus'), fmt(r.recus)], [t('tr_cheques_emis'), fmt(r.emis)]] };
+      type L = { date: string; sens: string; tiers: string; tiers_ar?: string | null; num_piece: string; banque: string; echeance: string | null; statut: string; montant: number; compte: string };
+      const r = await appel<{ recus: number; emis: number; a_encaisser: number; encaisses: number; impayes: number; lignes: L[] }>('rapport_cheques', { du, au });
+      const lib = (l: L) => (l.statut === 'recu' ? (l.sens === 'E' ? t('ch_recu') : t('ch_emis')) : l.statut === 'remis' ? t('ch_remis') : l.statut === 'encaisse' ? (l.sens === 'E' ? t('ch_encaisse') : t('ch_debite')) : t('ch_impaye'));
+      return { titre: t('ta_r_cheques'), colonnes: [t('date'), t('type'), t('tiers'), t('tr_piece'), t('ch_banque'), t('ch_echeance'), t('ch_statut'), t('compte'), t('tr_montant')],
+        lignes: r.lignes.map((l) => [l.date, l.sens === 'E' ? t('tr_recu') : t('tr_emis'), langue === 'ar' && l.tiers_ar ? l.tiers_ar : l.tiers, l.num_piece, l.banque, l.echeance ?? '', lib(l), l.compte, l.montant]),
+        resume: [[t('tr_cheques_recus'), fmt(r.recus)], [t('tr_cheques_emis'), fmt(r.emis)], [t('ch_a_encaisser'), fmt(r.a_encaisser)], [t('ch_f_encaisse'), fmt(r.encaisses)], [t('ch_impayes'), fmt(r.impayes)]] };
     }
     const r = await appel<{ tranches: number[]; lignes: { nom_fr: string; nom_ar?: string; courant: number; t1: number; t2: number; t3: number; total: number }[] }>('rapport_anciennete', { sens });
     return { titre: sens === 'C' ? t('ta_sens_c') : t('ta_sens_f'), colonnes: [t('tiers'), t('ta_courant'), t('ta_j30'), t('ta_j60'), t('ta_j61'), t('total')], lignes: r.lignes.map((l) => [nomT(l), l.courant, l.t1, l.t2, l.t3, l.total]),

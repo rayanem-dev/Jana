@@ -46,6 +46,7 @@ export function auditerMethodes(db, api, journal) {
     documents_devalider: { action: 'doc_devalide', entite: 'document', id: (a) => a.id, ref: (a, r) => r.ref, detail: (a, r) => ({ type: r.type, net: r.net_a_payer, motif: a.motif ?? null }) },
     documents_supprimer: { action: 'doc_supprime', entite: 'document', id: (a) => a.id, avant: (a) => doc(a.id), ref: (a, r, av) => av?.ref, detail: (a, r, av) => ({ type: av?.type, net: av?.net_a_payer }) },
     reglements_enregistrer: { action: 'reglement', entite: 'reglement', id: (a, r) => r?.id, detail: (a) => ({ montant: a.montant, sens: a.sens, tiers_id: a.tiers_id }) },
+    cheque_statut: { action: 'cheque_statut', entite: 'reglement', id: (a) => a.id, detail: (a) => ({ statut: a.statut, banque: a.banque ?? null, note: a.note ?? null }) },
     reglements_supprimer: { action: 'reglement_supprime', entite: 'reglement', id: (a) => a.id, avant: (a) => un('SELECT montant, sens, tiers_id FROM reglements WHERE id = ?', a.id), detail: (a, r, av) => av },
     articles_enregistrer: {
       action: 'article', entite: 'article', id: (a, r) => r?.id, avant: (a) => (a.id ? art(a.id) : null), ref: (a, r) => r?.code,

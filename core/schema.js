@@ -554,4 +554,27 @@ export const MIGRATIONS = [
   ALTER TABLE users ADD COLUMN depots TEXT;      -- JSON : dépôts autorisés ; absent = tous
   ALTER TABLE users ADD COLUMN profil_id INTEGER REFERENCES profils(id);
   `,
+  // 14 : suivi des chèques (reçu → remis en banque → encaissé, ou impayé), échéance, banque, historique
+  `
+  ALTER TABLE reglements ADD COLUMN cheque_statut TEXT;      -- recu | remis | encaisse | impaye ; contre = écriture d'annulation d'un chèque impayé
+  ALTER TABLE reglements ADD COLUMN cheque_echeance TEXT;    -- date à laquelle le chèque peut être encaissé (chèque postdaté)
+  ALTER TABLE reglements ADD COLUMN cheque_banque TEXT;
+  ALTER TABLE reglements ADD COLUMN cheque_origine_id INTEGER REFERENCES reglements(id);
+  CREATE TABLE cheque_historique (
+    id INTEGER PRIMARY KEY,
+    reglement_id INTEGER NOT NULL REFERENCES reglements(id) ON DELETE CASCADE,
+    statut TEXT NOT NULL,
+    date TEXT NOT NULL,
+    note TEXT,
+    user_id INTEGER REFERENCES users(id),
+    cree_le TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_cheque_hist ON cheque_historique(reglement_id);
+  UPDATE reglements SET cheque_statut = 'recu' WHERE mode = 'C' AND cheque_statut IS NULL;
+  CREATE TRIGGER reglement_cheque_init AFTER INSERT ON reglements WHEN NEW.mode = 'C' AND NEW.cheque_statut IS NULL
+  BEGIN
+    UPDATE reglements SET cheque_statut = 'recu' WHERE id = NEW.id;
+    INSERT INTO cheque_historique (reglement_id, statut, date, note, user_id) VALUES (NEW.id, 'recu', NEW.date, NULL, NEW.user_id);
+  END;
+  `,
 ];
