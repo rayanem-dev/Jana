@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { useLangue, useT } from '../i18n';
+import type { Rapport } from '../rapports';
 import { Erreur, Modal, Table, msg, qfmt, demander } from '../ui';
 
 type Alerte = { id: number; code: string; designation_fr: string; designation_ar?: string; qte: number; seuil_alerte: number; critique: boolean; manque: number; commandee: number; fournisseur_id: number | null; fournisseur: string | null; origine_fournisseur: string | null; etat: string; jusqua?: string | null };
@@ -27,11 +29,17 @@ export function AlertesStock() {
   const lignes = data.articles.filter((a) => filtre === 'tout' || a.etat === filtre);
   const libEtat = (a: Alerte) => t(`al_${a.etat}`) + (a.etat === 'reporte' && a.jusqua ? ` → ${a.jusqua}` : '');
   const filtres: [string, number][] = [['tout', data.articles.length], ['a_commander', data.resume.a_commander], ['sans_fournisseur', data.resume.sans_fournisseur], ['en_commande', data.resume.en_commande], ['reporte', data.resume.reportes], ['desactive', data.resume.desactives]];
+  const rap: Rapport | null = lignes.length ? {
+    titre: t('al_titre'),
+    colonnes: [t('code'), t('designation'), t('stock'), t('seuil'), t('al_etat'), t('fournisseur')],
+    formats: [undefined, undefined, 'q', 'q'],
+    lignes: lignes.map((a) => [a.code, langue === 'ar' && a.designation_ar ? a.designation_ar : a.designation_fr, a.qte, a.seuil_alerte, libEtat(a), a.fournisseur ?? '']),
+  } : null;
   return (
     <div className="graphe">
       <Erreur texte={e} />
       <p className="doux">{t('al_aide')}</p>
-      <div className="actions-ligne">{filtres.map(([k, n]) => <button key={k} className={filtre === k ? 'primaire' : ''} onClick={() => setFiltre(k)}>{t(k === 'tout' ? 'al_tout' : `al_${k}`)} ({n})</button>)}</div>
+      <div className="actions-ligne">{filtres.map(([k, n]) => <button key={k} className={filtre === k ? 'primaire' : ''} onClick={() => setFiltre(k)}>{t(k === 'tout' ? 'al_tout' : `al_${k}`)} ({n})</button>)}<BarreExport rapport={rap} /></div>
       <Table<Alerte> lignes={lignes} cols={[
         { titre: t('code'), rendu: (a) => a.code },
         { titre: t('designation'), rendu: (a) => <>{langue === 'ar' && a.designation_ar ? a.designation_ar : a.designation_fr}{a.critique ? ' 🔴' : ''}</> },

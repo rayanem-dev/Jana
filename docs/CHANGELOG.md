@@ -4,6 +4,9 @@ Historique des versions publiées de Jana, en langage clair (pas les messages de
 
 **À tenir à jour** : ajouter une entrée à chaque incrément de version (`package.json`), dans le même commit.
 
+## 0.9.3 — 02/12/2026
+- Export Excel et PDF ajoutés au relevé de compte d'un client/fournisseur et aux alertes de stock.
+
 ## 0.9.2 — 01/12/2026
 - Export Excel et PDF ajoutés à l'état de stock et au journal d'audit.
 

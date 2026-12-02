@@ -3,7 +3,7 @@
 > À lire en premier par toute nouvelle session (autre compte Claude ou GitHub). Ce fichier est la mémoire du projet : l'état, les consignes du propriétaire et le reste à faire, par priorité. Le mettre à jour à chaque fin de session.
 
 ## Le projet
-**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.9.2**.
+**Jana / جنى** : logiciel de gestion commerciale (caisse, ventes, achats, stock, trésorerie, rapports), reconstruction de l'ancien « Logicom » du propriétaire. Application de bureau Windows : Electron + React/TypeScript + SQLite (`node:sqlite`), français et arabe (de droite à gauche). Dépôt GitHub `rayanem-dev/Jana`, **une seule branche : `main`**. Version actuelle : **0.9.3**.
 - `core/` : noyau métier testé (aucune règle de calcul seulement dans l'interface). `src/` : interface. `electron/` : application de bureau, réseau multi-postes, licence, sauvegardes, mises à jour. `server/` : API réseau. `service/` : **service en ligne** `https://jana.jawladev.com` (PHP + MySQL : licences, démonstration, mises à jour, sauvegardes Internet, administration `/admin`).
 - Lire aussi : `REPRISE.md` (état général), `docs/SERVICE.md` (service en ligne), `docs/CONTRAT-LICENCE.md` (licences, mises à jour, sauvegarde Internet), `docs/FEUILLE-DE-ROUTE.md`, `docs/CHANGELOG.md` (**journal des versions, en langage clair — à tenir à jour à chaque incrément de version, servira de base à une page « nouveautés » publique**).
 
@@ -193,3 +193,16 @@ Le domaine « Listes à exporter aussi » du catalogue : `BarreExport` branché 
 - Finances/trésorerie : recettes/dépenses par période et par mode, flux de trésorerie, chèques à encaisser — `Tresorerie.tsx` pas encore regardé.
 - Contrôle au-delà du journal brut : opérations sensibles mises en avant, connexions échouées, accès par profil (nécessite d'ajouter ces événements au journal s'ils n'y sont pas déjà, puis des filtres dédiés).
 - La vraie page « centre de rapports » (recherche, catégories, favoris) à la place des onglets actuels de `Rapports.tsx` — toujours pas commencée, deviendra utile une fois ces nouveaux rapports ajoutés.
+
+### Fait le 02/12/2026 (version 0.9.3, lot 2 — étape 3) : relevé de compte tiers + alertes de stock exportables
+- **Relevé de compte** (fiche Client/Fournisseur/Autre tiers → bouton « Relevé ») : export Excel/PDF ajouté dans la modale (utilise `releve_tiers`, déjà existant côté noyau — fonction trouvée, elle s'appelait `releve_tiers` et non `tiers_releve` comme supposé dans la note précédente).
+- **Alertes de stock** (Stock → onglet Alertes, ou le bandeau équivalent côté Achats) : export de la liste filtrée (tout / à commander / sans fournisseur / en commande / reporté / désactivé).
+- Testé : `tsc`, build, 128/128 tests, parcours navigateur réel (Playwright, avec un client et une facture de test créés pour avoir des données) — les deux exports téléchargent un `.xlsx` valide, aucune erreur console. (Un faux positif de test est survenu en cours de route : deux modales empilées avaient chacune leur propre bouton « Exporter » et le sélecteur de test ciblait le mauvais au premier essai — corrigé côté script de test uniquement, pas de bug dans l'app.)
+
+**Reste à faire pour le lot 2** (mis à jour) :
+- Balance âgée combinée clients+fournisseurs en un seul rapport/export (aujourd'hui `rapport_anciennete` ne fait qu'un sens à la fois, le bouton Analyses permet déjà de choisir C ou F séparément — pas un blocage, juste moins pratique qu'un rapport unique).
+- Fiche de stock par article (carte dédiée), péremptions (DLC), numéros de série/garanties (`Series` dans `Stock.tsx` n'a pas encore d'export), analyse ABC — aucun n'a été regardé en détail.
+- Caisse par vendeur/caissier agrégé sur une période (l'État Z existe par session, pas encore agrégé par caissier).
+- Finances/trésorerie (`Tresorerie.tsx` pas encore regardé).
+- Contrôle au-delà du journal brut (événements à ajouter avant de pouvoir les exporter).
+- La vraie page « centre de rapports » (recherche, catégories, favoris) — toujours pas commencée.

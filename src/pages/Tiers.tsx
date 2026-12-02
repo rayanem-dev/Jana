@@ -133,6 +133,13 @@ export default function TiersPage({ genre, onCommander }: { genre: 'C' | 'F' | '
       )}
       {releve && edit && (
         <Modal titre={`${t('releve')} — ${edit.nom_fr}`} onClose={() => setReleve(null)} large>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+            <BarreExport rapport={releve.length ? {
+              titre: `${t('releve')} — ${edit.nom_fr}`,
+              colonnes: [t('date'), t('libelle'), t('debit'), t('credit'), t('solde')],
+              lignes: releve.map((l) => [l.date.startsWith('0000') ? '' : l.date, l.libelle, l.debit || null, l.credit || null, l.solde]),
+            } : null} />
+          </div>
           <Table<Ligne & { id?: number }> lignes={releve} cols={[
             { titre: t('date'), rendu: (l) => (l.date.startsWith('0000') ? '' : l.date) }, { titre: t('libelle'), rendu: (l) => l.libelle },
             { titre: t('debit'), num: true, rendu: (l) => (l.debit ? fmt(l.debit) : '') }, { titre: t('credit'), num: true, rendu: (l) => (l.credit ? fmt(l.credit) : '') },
