@@ -206,3 +206,5 @@ Le domaine « Listes à exporter aussi » du catalogue : `BarreExport` branché 
 - Finances/trésorerie (`Tresorerie.tsx` pas encore regardé).
 - Contrôle au-delà du journal brut (événements à ajouter avant de pouvoir les exporter).
 - La vraie page « centre de rapports » (recherche, catégories, favoris) — toujours pas commencée.
+
+**Pause demandée par le propriétaire le 02/12/2026 (03h55)** : il continue ailleurs. Tout ce qui précède (jusqu'à la version 0.9.3) est testé, commité et poussé sur `main` — rien en attente. Prochaine étape prévue à la reprise : Trésorerie (`Tresorerie.tsx`, pas encore regardé), puis le reste du « Reste à faire » ci-dessus, sauf autre priorité donnée par le propriétaire.
