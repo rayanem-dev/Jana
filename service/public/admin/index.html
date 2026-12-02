@@ -98,14 +98,22 @@ const vues = {
         <button class="b" data-tel="${x.id}" data-nom="${esc('Jana-Setup-' + x.version + '.exe')}">Télécharger</button>
         <button class="b" data-canal="${x.id}" data-vers="${x.canal === 'stable' ? 'pilote' : 'stable'}">${x.canal === 'stable' ? 'Repasser en pilote' : 'Passer en stable'}</button>
         <button class="b" data-id="${x.id}" data-a="${x.actif == 1 ? 0 : 1}">${x.actif == 1 ? 'Retirer' : 'Réactiver'}</button>
-      </td></tr>`).join('')}</table><p><small>« Passer en stable » envoie cette version à tous les vrais clients à leur prochaine vérification : à faire seulement après l'avoir testée sur un Windows réel.</small></p></div>`;
+        <button class="b d" data-sup="${x.id}" data-nom="${esc(x.version)}">Supprimer</button>
+      </td></tr>`).join('')}</table><p><button class="b d" id="nettoyer">Supprimer les anciennes versions…</button> <small>Garde les dernières versions, la plus récente et celle que reçoivent les vrais clients ; efface les installateurs correspondants du serveur.</small></p><p><small>« Passer en stable » envoie cette version à tous les vrais clients à leur prochaine vérification : à faire seulement après l'avoir testée sur un Windows réel.</small></p></div>`;
     $('#pub').onclick = lier(async () => {
       const f = $('#f').files[0]; if (!f) throw new Error('Choisissez le fichier'); info('Envoi en cours…');
       const fd = new FormData(); fd.append('fichier', f);
       const r = await fetch('/api/admin/versions/televerser?' + new URLSearchParams({ version: $('#v').value, canal: $('#c').value, notes: $('#no').value }), { method: 'POST', headers: { 'X-Admin': jeton }, body: fd });
       const d = await r.json(); if (!r.ok) throw new Error(d.erreur); info('Publiée : ' + d.version); afficher();
     });
+    $('#nettoyer').onclick = lier(async () => {
+      const n = prompt('Combien de versions récentes garder ? (les autres seront supprimées définitivement)', '3'); if (n === null) return;
+      if (!confirm('Supprimer définitivement toutes les versions plus anciennes que les ' + Number(n) + ' dernières ?')) return;
+      const r = await api('versions/nettoyer', { garder: Number(n) }); info(r.supprimees + ' version(s) supprimée(s), ' + r.libere_mo + ' Mo libérés'); afficher();
+    });
     $('#m').onclick = lier(async (ev) => {
+      const sup = ev.target.dataset.sup;
+      if (sup) { if (!confirm('Supprimer définitivement la version ' + ev.target.dataset.nom + ' et son installateur ? (« Retirer » la masque sans l\'effacer.)')) return; const r = await api('versions/supprimer', { id: Number(sup) }); info('Version ' + r.version + ' supprimée (' + r.libere_mo + ' Mo libérés)'); afficher(); return; }
       const id = ev.target.dataset.id; if (id) { await api('versions/activer', { id: Number(id), actif: ev.target.dataset.a === '1' }); afficher(); return; }
       const t = ev.target.dataset.tel;
       if (t) { const r = await fetch('/api/admin/versions/telecharger?id=' + t, { headers: { 'X-Admin': jeton } }); if (!r.ok) throw new Error('Téléchargement impossible'); const b = await r.blob(); const u = document.createElement('a'); u.href = URL.createObjectURL(b); u.download = ev.target.dataset.nom; u.click(); return; }

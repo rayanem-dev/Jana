@@ -133,6 +133,23 @@ verifier('client fictif « essai complet » créé (offre la plus grande, canal 
 $fa = appel('POST', '/licence/activer', [], [], ['identifiant' => 'essai-complet', 'mdp' => $f['corps']['mdp'], 'machine' => 'm-fictif']);
 verifier('et il s\'active comme un vrai client', $fa['code'] === 200 && Jeton::verifier($fa['corps']['jeton'])['places'] === 10);
 
+echo "Nettoyage des versions\n";
+foreach (['0.1.0', '0.2.0', '0.3.0'] as $vx) appel('POST', '/admin/versions/televerser', ['version' => $vx, 'canal' => 'stable', 'notes' => 'ancienne'], $A, random_bytes(400));
+$ids = []; foreach (appel('GET', '/admin/versions', [], $A)['corps'] as $x) $ids[$x['version']] = $x['id'];
+$dossierV = Config::stockage() . '/versions';
+verifier('les installateurs sont stockés sur le serveur', is_file("$dossierV/Jana-Setup-0.1.0.exe"));
+verifier('la version la plus récente ne se supprime pas', appel('POST', '/admin/versions/supprimer', [], $A, ['id' => $ids['0.7.0']])['code'] === 409);
+verifier('celle que reçoivent les vrais clients (stable la plus récente) ne se supprime pas', appel('POST', '/admin/versions/supprimer', [], $A, ['id' => $ids['0.5.0']])['code'] === 409);
+$sup = appel('POST', '/admin/versions/supprimer', [], $A, ['id' => $ids['0.1.0']]);
+verifier('une version dépassée se supprime, avec son installateur', $sup['code'] === 200 && !is_file("$dossierV/Jana-Setup-0.1.0.exe") && !array_key_exists('0.1.0', array_column(appel('GET', '/admin/versions', [], $A)['corps'], 'id', 'version')));
+verifier('version inconnue : 404', appel('POST', '/admin/versions/supprimer', [], $A, ['id' => 99999])['code'] === 404);
+verifier('suppression sans session administrateur refusée', appel('POST', '/admin/versions/supprimer', [], [], ['id' => $ids['0.2.0']])['code'] === 401);
+$net = appel('POST', '/admin/versions/nettoyer', [], $A, ['garder' => 1]);
+$restantes = array_column(appel('GET', '/admin/versions', [], $A)['corps'], 'version');
+sort($restantes);
+verifier('nettoyage : seules restent la plus récente et la stable des clients', $net['code'] === 200 && $net['corps']['supprimees'] === 3 && $restantes === ['0.5.0', '0.7.0']);
+verifier('et leurs installateurs sont effacés du serveur', !is_file("$dossierV/Jana-Setup-0.2.0.exe") && !is_file("$dossierV/Jana-Setup-0.3.0.exe") && is_file("$dossierV/Jana-Setup-0.7.0.exe") && !is_file("$dossierV/Jana-Setup-0.6.0.exe"));
+
 echo "Révocation et limites\n";
 appel('POST', '/admin/licences/revoquer', [], $A, ['id' => $lic['corps']['id'], 'revoquee' => true]);
 verifier('licence révoquée : vérification → revoquee', (appel('POST', '/licence/verifier', [], [], ['id' => $charge['id'], 'machine' => $m1])['corps']['revoquee'] ?? false) === true);

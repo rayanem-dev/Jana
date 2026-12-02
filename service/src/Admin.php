@@ -42,6 +42,8 @@ final class Admin
             case $route === 'versions/televerser' && $methode === 'POST': return self::publier($q, $corps);
             case $route === 'versions/activer' && $methode === 'POST': Db::exec('UPDATE versions SET actif = ? WHERE id = ?', [empty($d['actif']) ? 0 : 1, (int) ($d['id'] ?? 0)]); return Service::json(['ok' => true]);
             case $route === 'versions/canal' && $methode === 'POST': return self::changerCanal($d);
+            case $route === 'versions/supprimer' && $methode === 'POST': return self::supprimerVersion((int) ($d['id'] ?? 0));
+            case $route === 'versions/nettoyer' && $methode === 'POST': return self::nettoyerVersions((int) ($d['garder'] ?? 3));
             case $route === 'versions/telecharger' && $methode === 'GET': return self::telechargerVersion((int) ($q['id'] ?? 0));
             case $route === 'reglages' && $methode === 'GET': return Service::json(['demo_actif' => Db::reglage('demo_actif', '1'), 'demo_duree_min' => Db::reglage('demo_duree_min', '20')]);
             case $route === 'reglages' && $methode === 'POST': return self::reglages($d);
@@ -129,6 +131,46 @@ final class Admin
         $l = Db::un('SELECT cle_sauvegarde FROM licences WHERE id = ?', [$id]);
         if (!$l) throw new ErreurService('Licence introuvable', 404);
         return Service::json(['cle' => $l['cle_sauvegarde'] ?: null]);
+    }
+
+    /** Versions qu'on ne supprime jamais : la plus récente (tous canaux) et celle que reçoivent les vrais clients (stable, active). */
+    private static function versionsProtegees(): array
+    {
+        $toutes = Db::tout('SELECT id, version, canal, actif FROM versions');
+        usort($toutes, fn ($a, $b) => version_compare($b['version'], $a['version']));
+        $p = [];
+        if ($toutes) $p[] = (int) $toutes[0]['id'];
+        foreach ($toutes as $x) if ($x['canal'] === 'stable' && (int) $x['actif'] === 1) { $p[] = (int) $x['id']; break; }
+        return array_values(array_unique($p));
+    }
+    /** Efface la ligne et l'installateur stocké ; renvoie l'espace libéré en octets. */
+    private static function effacerVersion(array $x): int
+    {
+        $f = Config::stockage() . '/versions/' . basename((string) $x['fichier']);
+        $t = is_file($f) ? (int) filesize($f) : 0;
+        if (is_file($f)) @unlink($f);
+        Db::exec('DELETE FROM versions WHERE id = ?', [(int) $x['id']]);
+        return $t;
+    }
+    /** Supprime une version dépassée (définitif : « Retirer » la masque sans l'effacer). */
+    private static function supprimerVersion(int $id): array
+    {
+        $x = Db::un('SELECT * FROM versions WHERE id = ?', [$id]);
+        if (!$x) throw new ErreurService('Version introuvable', 404);
+        if (in_array($id, self::versionsProtegees(), true)) throw new ErreurService('La version ' . $x['version'] . ' est la plus récente ou celle que reçoivent les vrais clients : elle ne peut pas être supprimée (utilisez « Retirer » pour la masquer).', 409);
+        $t = self::effacerVersion($x);
+        return Service::json(['ok' => true, 'version' => $x['version'], 'libere_mo' => round($t / 1048576, 1)]);
+    }
+    /** Garde les N versions les plus récentes (au moins 1) plus les versions protégées ; supprime toutes les autres. */
+    private static function nettoyerVersions(int $garder): array
+    {
+        $garder = max(1, $garder);
+        $toutes = Db::tout('SELECT * FROM versions');
+        usort($toutes, fn ($a, $b) => version_compare($b['version'], $a['version']));
+        $gardees = array_merge(self::versionsProtegees(), array_map(fn ($x) => (int) $x['id'], array_slice($toutes, 0, $garder)));
+        $n = 0; $libere = 0;
+        foreach ($toutes as $x) { if (in_array((int) $x['id'], $gardees, true)) continue; $libere += self::effacerVersion($x); $n++; }
+        return Service::json(['ok' => true, 'supprimees' => $n, 'libere_mo' => round($libere / 1048576, 1)]);
     }
 
     private static function licences(): array
