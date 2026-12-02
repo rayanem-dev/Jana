@@ -204,11 +204,11 @@ export function creerCaisse(db, api, o) {
       const comptoir = tiers.code === 'COMPTOIR';
       const norm = normaliser(lignes, tiers, user);
       if (!norm.length) erreur('Ticket vide');
-      if (!hl && !o.ext.permis(user, 'modif_prix', superviseur) && params().pos_modif_prix !== '1') {
+      if (!hl && params().pos_modif_prix !== '1') {
         const l = norm.find((x) => !x.manuel && Math.abs(x.prix_ht - x.prix_ref) > 0.005);
-        if (l) erreur(`Modification de prix non autorisée (${l.designation})`);
+        if (l && !o.ext.permis(user, 'modif_prix', superviseur)) erreur(`Modification de prix non autorisée (${l.designation})`);      // le recours à un responsable n'est journalisé que s'il était nécessaire
       }
-      if (!hl && num(remise_pct) > 0 && !o.ext.permis(user, 'remise_haute', superviseur) && num(remise_pct) > (o.ext.plafond(user, 'remise_max') ?? num(params().pos_remise_max, 100))) erreur('Remise supérieure au maximum autorisé');
+      if (!hl && num(remise_pct) > 0 && num(remise_pct) > (o.ext.plafond(user, 'remise_max') ?? num(params().pos_remise_max, 100)) && !o.ext.permis(user, 'remise_haute', superviseur)) erreur('Remise supérieure au maximum autorisé');
       const date = hl?.date && /^\d{4}-\d{2}-\d{2}$/.test(hl.date) ? hl.date : aujourdhui();
       const all = promotions(norm, tiers, date);
       const tot = calculerTotaux({ lignes: all, remise_pct, exonere: !!tiers.exonere_tva }, params());

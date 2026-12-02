@@ -1,4 +1,5 @@
 import Analyses from './Analyses';
+import Controle from './Controle';
 import { ChargesPertesCoffre, EtatZ } from './JourneeCaisse';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -7,7 +8,7 @@ import { appel } from '../api';
 import { barres } from '../code128';
 import { useT } from '../i18n';
 import type { Rapport } from '../rapports';
-import { Erreur, Onglets, Table, fmt, msg, useCharge, useDroit, useModule } from '../ui';
+import { Erreur, Onglets, Table, fmt, msg, useCharge, useDroit, useModule, useUtilisateur } from '../ui';
 
 type M = { cle: number; libelle: string; code: string; qte: number; ca_ht: number; cout: number; marge: number; taux_marge: number };
 type Compta = { lignes: { date: string; journal: string; piece: string; compte: string; libelle: string; debit: number; credit: number }[]; total: { debit: number; credit: number }; equilibre: boolean; csv: string };
@@ -16,13 +17,15 @@ type Etiq = { id: number; code: string; code_barre: string; designation_fr: stri
 export default function Rapports() {
   const t = useT();
   const droitMarges = useDroit('marges'); const modMarges = useModule('marges'); const compta = useModule('compta'); const etiq = useModule('etiquettes');
-  const onglets = [{ cle: 'analyses', titre: t('ta_analyses') }, ...(droitMarges && modMarges ? [{ cle: 'marges', titre: t('marges') }] : []), ...(compta ? [{ cle: 'compta', titre: t('export_compta') }] : []), ...(etiq ? [{ cle: 'etiq', titre: t('etiquettes') }] : []), { cle: 'z', titre: t('jc_z_titre') }, { cle: 'jc', titre: t('jc_onglet') }];
+  const admin = useUtilisateur()?.role === 'admin';
+  const onglets = [{ cle: 'analyses', titre: t('ta_analyses') }, ...(admin ? [{ cle: 'controle', titre: t('ct_onglet') }] : []), ...(droitMarges && modMarges ? [{ cle: 'marges', titre: t('marges') }] : []), ...(compta ? [{ cle: 'compta', titre: t('export_compta') }] : []), ...(etiq ? [{ cle: 'etiq', titre: t('etiquettes') }] : []), { cle: 'z', titre: t('jc_z_titre') }, { cle: 'jc', titre: t('jc_onglet') }];
   const [onglet, setOnglet] = useState(onglets[0]?.cle ?? 'marges');
   return (
     <>
       <div className="entete"><h1>{t('rapports')}</h1></div>
       <Onglets liste={onglets} actif={onglet} onChange={setOnglet} />
       {onglet === 'analyses' && <Analyses />}
+      {onglet === 'controle' && <Controle />}
       {onglet === 'marges' && <Marges />}
       {onglet === 'compta' && <ExportCompta />}
       {onglet === 'etiq' && <Etiquettes />}

@@ -17,7 +17,7 @@ type Analyse = {
   familles: { nom_fr: string; nom_ar: string; ca: number; marge: number | null }[]; caissiers: Caissier[]; clients: Tiers[]; creances: Tiers[]; dettes: Tiers[];
   finances: { creances: number; dettes: number; tresorerie: number; valeur_stock: number | null; factures_impayees: number } | null;
   alertes: { stock_bas: { id: number; code: string; designation_fr: string; designation_ar?: string; stock: number; seuil_alerte: number }[]; nb_ruptures: number; stock_negatif: number;
-    dormants: { id: number; designation_fr: string; designation_ar?: string; stock: number; valeur: number | null }[]; commandes_retard: { id: number; ref: string; fournisseur: string; jours: number }[]; ecarts_caisse: { id: number; date: string; caissier: string; ecart: number }[]; cheques: { echus: { nb: number; montant: number }; impayes: { nb: number; montant: number }; a_encaisser: { nb: number; montant: number } } | null };
+    dormants: { id: number; designation_fr: string; designation_ar?: string; stock: number; valeur: number | null }[]; commandes_retard: { id: number; ref: string; fournisseur: string; jours: number }[]; ecarts_caisse: { id: number; date: string; caissier: string; ecart: number }[]; controle: { echecs: number; repetees: number; responsable_refuses: number; acces_refuses: number } | null; cheques: { echus: { nb: number; montant: number }; impayes: { nb: number; montant: number }; a_encaisser: { nb: number; montant: number } } | null };
 };
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -133,11 +133,13 @@ function Alertes({ d, nomA }: { d: Analyse; nomA: (x: { designation_fr?: string;
   const t = useT();
   const a = d.alertes;
   const chq = a.cheques && (a.cheques.echus.nb > 0 || a.cheques.impayes.nb > 0) ? a.cheques : null;
-  const rien = !chq && !a.stock_bas.length && !a.nb_ruptures && !a.stock_negatif && !a.dormants.length && !a.commandes_retard.length && !a.ecarts_caisse.length;
+  const ctl = a.controle && (a.controle.echecs > 0 || a.controle.repetees > 0 || a.controle.responsable_refuses > 0) ? a.controle : null;
+  const rien = !ctl && !chq && !a.stock_bas.length && !a.nb_ruptures && !a.stock_negatif && !a.dormants.length && !a.commandes_retard.length && !a.ecarts_caisse.length;
   if (rien) return <span className="doux">{t('ta_rien')}</span>;
   return (
     <div className="alertes">
       {(a.nb_ruptures > 0 || a.stock_negatif > 0) && <div className="alerte-bloc"><h4>{a.nb_ruptures > 0 && `${a.nb_ruptures} ${t('ta_ruptures')}`}{a.nb_ruptures > 0 && a.stock_negatif > 0 && ' · '}{a.stock_negatif > 0 && `${a.stock_negatif} ${t('ta_stock_neg')}`}</h4></div>}
+      {ctl && <div className="alerte-bloc"><h4>{t('ct_alerte_dashboard')}</h4><ul>{ctl.echecs > 0 && <li>{ctl.echecs} {t('ct_dash_echecs')}{ctl.repetees > 0 ? ` — ${ctl.repetees} ${t('ct_dash_repetees')}` : ''}</li>}{ctl.responsable_refuses > 0 && <li><span className="neg">{ctl.responsable_refuses} {t('ct_alerte_responsable')}</span></li>}</ul></div>}
       {chq && <div className="alerte-bloc"><h4>{t('ch_alerte')}</h4><ul>{chq.echus.nb > 0 && <li>{chq.echus.nb} {t('ch_alerte_echus')} — {fmt(chq.echus.montant)}</li>}{chq.impayes.nb > 0 && <li><span className="neg">{chq.impayes.nb} {t('ch_alerte_impayes')} — {fmt(chq.impayes.montant)}</span></li>}</ul></div>}
       {a.stock_bas.length > 0 && <div className="alerte-bloc"><h4>{t('ta_stock_bas')}</h4><ul>{a.stock_bas.map((x) => <li key={x.id}>{nomA(x)} — {x.stock} / {x.seuil_alerte}</li>)}</ul></div>}
       {a.commandes_retard.length > 0 && <div className="alerte-bloc"><h4>{t('ta_cmd_retard')}</h4><ul>{a.commandes_retard.map((x) => <li key={x.id}>{x.ref} — {x.fournisseur} ({x.jours} {t('ta_jours')})</li>)}</ul></div>}

@@ -437,7 +437,7 @@ export function creerAnalyse(db, api, o) {
         courbe, courbe_prec: courbePrec, heures, produits, familles, caissiers, clients,
         creances: peutBase ? creances : [], dettes: peutBase ? dettes : [],
         finances: peutBase ? { creances: base.creances, dettes: base.dettes, tresorerie: base.tresorerie, valeur_stock: marges ? base.valeur_stock : null, factures_impayees: base.factures_impayees } : null,
-        alertes: { stock_bas: bas.map((r) => ({ ...r, stock: r2(r.stock) })), nb_ruptures: nbRuptures, stock_negatif: negatifs, dormants, commandes_retard: retard, ecarts_caisse: ecarts, cheques: chq ? { echus: chq.echus, impayes: chq.impayes, a_encaisser: chq.a_encaisser } : null },
+        alertes: { stock_bas: bas.map((r) => ({ ...r, stock: r2(r.stock) })), nb_ruptures: nbRuptures, stock_negatif: negatifs, dormants, commandes_retard: retard, ecarts_caisse: ecarts, controle: user.role === 'admin' ? (() => { const c = api.controle_resume({ du: ajouterJours(aujourd, -1), au: aujourd }, user); return { echecs: c.compteurs.echecs_connexion, repetees: c.tentatives_repetees.length, responsable_refuses: c.compteurs.responsable_refuses, acces_refuses: c.compteurs.acces_refuses }; })() : null, cheques: chq ? { echus: chq.echus, impayes: chq.impayes, a_encaisser: chq.a_encaisser } : null },
       };
     },
   };

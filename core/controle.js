@@ -27,7 +27,14 @@ export function creerControle(db, api, o) {
     const s = un('SELECT * FROM users WHERE login = ? AND actif = 1', String(superviseur.login));
     return !!s && verifMdp(superviseur.mdp, s.mdp) && ext.droit({ id: s.id, role: s.role }, d);
   };
-  ext.permis = (u, d, superviseur) => ext.droit(u, d) || ext.superviseurValide(superviseur, d);
+  /** Le droit de l'utilisateur, ou à défaut celui d'un responsable qui saisit son identifiant et son mot de passe. Chaque recours à un responsable est journalisé (réussi ou refusé). */
+  ext.permis = (u, d, superviseur) => {
+    if (ext.droit(u, d)) return true;
+    if (!superviseur?.login) return false;
+    const ok = ext.superviseurValide(superviseur, d);
+    try { api._journal?.(u, ok ? 'validation_responsable' : 'responsable_refuse', { entite: 'droit', ref: d, detail: { demandeur: u?.login ?? null, responsable: String(superviseur.login).slice(0, 40), droit: d } }); } catch { /* le journal ne bloque pas */ }
+    return ok;
+  };
 
   // ---------- Clôtures ----------
   const periodeFermee = (domaine, date) => !!un('SELECT 1 AS x FROM clotures WHERE annee = ? AND mois = ? AND domaine = ? AND ferme = 1', Number(date.slice(0, 4)), Number(date.slice(5, 7)), domaine);

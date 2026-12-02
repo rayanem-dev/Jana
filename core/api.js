@@ -15,6 +15,7 @@ import { creerJournee } from './journee.js';
 import { creerAnalyse } from './analyse.js';
 import { creerProfils } from './profils.js';
 import { creerCheques } from './cheques.js';
+import { creerSurveillance } from './surveillance.js';
 import { creerBoutique } from './boutique.js';
 
 export const TYPES = {
@@ -613,6 +614,7 @@ export function creerApi(db) {
   Object.assign(api, creerAnalyse(db, api, { autoriser, q, un, erreur, aujourdhui, ext }));
   Object.assign(api, creerProfils(db, api, { autoriser, q, un, run, erreur, ext, ROLES_MODULES, DROITS_ROLE }));
   Object.assign(api, creerCheques(db, api, { autoriser, q, un, run, erreur, aujourdhui, ext }));
+  Object.assign(api, creerSurveillance(db, api, { autoriser, q, erreur, aujourdhui }));
   Object.assign(api, creerReception(db, api, { autoriser, params, q, un, run, num, erreur, aujourdhui, ext, chargerDoc }));
 
   // Licence expirée ou non vérifiée : mode lecture seule (consultation, exports, impressions restent possibles).

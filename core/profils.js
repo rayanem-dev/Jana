@@ -138,9 +138,19 @@ export function creerProfils(db, api, o) {
     return v;
   };
   /** Point d'entrée des appels venant de l'interface ou du réseau : entrées et sorties filtrées selon les droits de visibilité. */
+  const dernierRefus = new Map();
   methodes._exposer = (methode, args, user) => {
     const voit = !user || ext.droit(user, 'voir_prix_achat');
-    const r = api[methode](voit ? args : sansEntrees(args), user);
+    let r;
+    try { r = api[methode](voit ? args : sansEntrees(args), user); }
+    catch (e) {
+      // Accès refusé par le profil : tracé (une fois par utilisateur, méthode et 10 minutes) pour repérer les tentatives hors périmètre.
+      if (user?.id && /^Accès refusé/.test(String(e?.message))) {
+        const cle = `${user.id}|${methode}`; const maint = Date.now();
+        if (maint - (dernierRefus.get(cle) || 0) > 600e3) { dernierRefus.set(cle, maint); try { api._journal?.(user, 'acces_refuse', { entite: 'methode', ref: methode, detail: { message: e.message } }); } catch { /* ignoré */ } }
+      }
+      throw e;
+    }
     return voit ? r : sansCouts(r);
   };
   return methodes;
