@@ -245,6 +245,99 @@ export function creerAnalyse(db, api, o) {
       return { periode: p, par, marges, lignes: rows, total: { tickets, ca_ht: somme('ca_ht'), ca_ttc: somme('ca_ttc'), panier: tickets ? r2(somme('ca_ttc') / tickets) : 0, remises: somme('remises'), annulations: rows.reduce((t, r) => t + r.annulations, 0), montant_annul: somme('montant_annul'), ecart: somme('ecart'), marge: marges ? somme('marge') : null } };
     },
 
+    // ------------------------------------------------------------------ Stock
+    /** Mouvements de stock (entrées / sorties) par période, article et dépôt. Avec un article : c'est sa fiche de stock (carte) avec solde progressif. */
+    rapport_stock_mouvements({ du, au, article_id, depot_id } = {}, user) {
+      autoriser(user, 'stock');
+      const p = periodePar(du, au);
+      const w = ['m.date BETWEEN ? AND ?']; const prm = [p.du, p.au];
+      if (article_id) { w.push('m.article_id = ?'); prm.push(Number(article_id)); }
+      if (depot_id) { w.push('m.depot_id = ?'); prm.push(Number(depot_id)); }
+      const origine = (m) => {
+        if (m.source === 'doc') {
+          if (['TK', 'BL', 'FA'].includes(m.doc_type)) return 'vente'; if (m.doc_type === 'AV') return 'retour_client';
+          if (['BR', 'FF'].includes(m.doc_type)) return 'achat'; if (m.doc_type === 'AF') return 'retour_fournisseur'; return 'document';
+        }
+        return ['ajustement', 'transfert', 'perte', 'initial'].includes(m.source) ? m.source : 'autre';
+      };
+      const rows = q(`SELECT m.id, m.date, m.qte, m.source, m.note, a.id AS article_id, a.code, a.designation_fr, a.designation_ar, d.nom_fr AS depot, d.nom_ar AS depot_ar, doc.type AS doc_type, doc.ref AS doc_ref
+        FROM stock_mouvements m JOIN articles a ON a.id = m.article_id JOIN depots d ON d.id = m.depot_id LEFT JOIN documents doc ON doc.id = m.document_id
+        WHERE ${w.join(' AND ')} ORDER BY m.date, m.id LIMIT 5000`, ...prm);
+      let ouverture = null;
+      if (article_id) ouverture = r2(un(`SELECT COALESCE(SUM(qte), 0) AS s FROM stock_mouvements WHERE article_id = ? AND date < ?${depot_id ? ' AND depot_id = ' + Number(depot_id) : ''}`, Number(article_id), p.du).s);
+      let solde = ouverture ?? 0;
+      const lignes = rows.map((m) => { solde = r2(solde + m.qte); return { date: m.date, code: m.code, designation_fr: m.designation_fr, designation_ar: m.designation_ar, depot: m.depot, depot_ar: m.depot_ar, origine: origine(m), reference: m.doc_ref ?? '', note: m.note ?? '', entree: m.qte > 0 ? r2(m.qte) : 0, sortie: m.qte < 0 ? r2(-m.qte) : 0, solde: article_id ? solde : null }; });
+      return { periode: p, article_id: article_id ? Number(article_id) : null, ouverture, cloture: article_id ? solde : null, total_entrees: r2(lignes.reduce((t, l) => t + l.entree, 0)), total_sorties: r2(lignes.reduce((t, l) => t + l.sortie, 0)), tronque: rows.length >= 5000, lignes };
+    },
+
+    /** Ruptures, stocks négatifs et sous le seuil d'alerte, avec ce qui manque, les ventes des 30 derniers jours et la couverture restante en jours. */
+    rapport_stock_ruptures({ depot_id } = {}, user) {
+      autoriser(user, 'stock');
+      const aujourd = aujourdhui(); const depuis = ajouterJours(aujourd, -30);
+      const stockSql = `(SELECT COALESCE(SUM(qte), 0) FROM stock_mouvements WHERE article_id = a.id${depot_id ? ' AND depot_id = ' + Number(depot_id) : ''})`;
+      const rows = q(`SELECT a.id, a.code, a.designation_fr, a.designation_ar, COALESCE(f.nom_fr, '—') AS famille, COALESCE(f.nom_ar, f.nom_fr, '—') AS famille_ar, a.seuil_alerte, ${stockSql} AS stock,
+          COALESCE((SELECT SUM(CASE d.type WHEN 'AV' THEN -l.qte ELSE l.qte END) FROM lignes l JOIN documents d ON d.id = l.document_id WHERE l.article_id = a.id AND ${BASE} AND d.date >= ?), 0) AS vendu30
+        FROM articles a LEFT JOIN familles f ON f.id = a.famille_id WHERE a.actif = 1 AND a.suivi_stock = 1 AND a.code <> 'DIVERS' AND (${stockSql} <= 0 OR (a.seuil_alerte > 0 AND ${stockSql} <= a.seuil_alerte))`, depuis);
+      const lignes = rows.map((r) => {
+        const parJour = r.vendu30 / 30; const etat = r.stock < -0.0005 ? 'negatif' : r.stock <= 0.0005 ? 'rupture' : 'sous_seuil';
+        return { id: r.id, code: r.code, designation_fr: r.designation_fr, designation_ar: r.designation_ar, famille: r.famille, famille_ar: r.famille_ar, stock: r2(r.stock), seuil: r.seuil_alerte, manque: r2(Math.max(0, r.seuil_alerte - r.stock)), vendu_30j: r2(r.vendu30), couverture_jours: parJour > 0 && r.stock > 0 ? Math.round(r.stock / parJour) : null, etat };
+      }).sort((a, b) => ({ negatif: 0, rupture: 1, sous_seuil: 2 }[a.etat] - { negatif: 0, rupture: 1, sous_seuil: 2 }[b.etat]) || b.vendu_30j - a.vendu_30j);
+      const nb = (e) => lignes.filter((l) => l.etat === e).length;
+      return { lignes, nb_negatifs: nb('negatif'), nb_ruptures: nb('rupture'), nb_sous_seuil: nb('sous_seuil') };
+    },
+
+    /** Péremptions (DLC) : lots périmés ou qui le seront dans les « jours » à venir. La valeur n'est donnée qu'aux profils qui voient les prix d'achat. */
+    rapport_peremptions({ jours = 60 } = {}, user) {
+      autoriser(user, 'stock');
+      const aj = aujourdhui(); const voit = !!ext.droit(user, 'voir_prix_achat');
+      const lignes = api.peremptions({ jours: Number(jours) || 60 }, { ...user, role: 'admin' }).map((l) => ({ code: l.code, designation_fr: l.designation_fr, numero: l.numero, dlc: l.dlc, jours_restants: ecartJours(aj, l.dlc), perime: l.perime, stock: r2(l.stock), valeur: voit ? l.valeur : null }));
+      const somme = (f) => (voit ? r2(lignes.filter(f).reduce((t, l) => t + (l.valeur || 0), 0)) : null);
+      return { jours: Number(jours) || 60, lignes, nb_perimes: lignes.filter((l) => l.perime).length, valeur_perimes: somme((l) => l.perime), valeur_a_venir: somme((l) => !l.perime) };
+    },
+
+    /** Numéros de série et garanties : en stock ou vendus, client, dates et fin de garantie. */
+    rapport_series({ statut, recherche = '' } = {}, user) {
+      autoriser(user, 'stock');
+      const aj = aujourdhui();
+      const lignes = q(`SELECT ns.serie, ns.statut, ns.date_entree, ns.date_sortie, ns.garantie_fin, a.code, a.designation_fr, t.nom_fr AS client, t.nom_ar AS client_ar
+        FROM numeros_serie ns JOIN articles a ON a.id = ns.article_id LEFT JOIN tiers t ON t.id = ns.tiers_id
+        WHERE (? IS NULL OR ns.statut = ?) AND (ns.serie LIKE ? OR a.designation_fr LIKE ? OR COALESCE(t.nom_fr, '') LIKE ?) ORDER BY a.designation_fr, ns.serie LIMIT 5000`, statut ?? null, statut ?? null, `%${recherche}%`, `%${recherche}%`, `%${recherche}%`)
+        .map((r) => ({ ...r, garantie: !r.garantie_fin ? 'aucune' : r.garantie_fin >= aj ? 'en_cours' : 'expiree' }));
+      return { lignes, en_stock: lignes.filter((l) => l.statut === 'stock').length, vendus: lignes.filter((l) => l.statut === 'vendu').length, sous_garantie: lignes.filter((l) => l.garantie === 'en_cours').length };
+    },
+
+    /** Analyse ABC (Pareto) : classe A = les articles qui font les 80 % premiers du critère, B les 15 % suivants, C le reste. Critère : ca, marge ou qte. */
+    rapport_abc({ du, au, critere = 'ca' } = {}, user) {
+      autoriser(user, 'stock');
+      if (!['ca', 'marge', 'qte'].includes(critere)) erreur('Critère inconnu');
+      if (critere !== 'qte' && !ext.droit(user, 'voir_ca')) erreur('Accès refusé : chiffre d\'affaires');
+      if (critere === 'marge' && !ext.droit(user, 'marges')) erreur('Accès refusé : consultation des marges');
+      const p = periodePar(du, au);
+      const rows = q(`SELECT a.id, a.code, a.designation_fr, a.designation_ar, COALESCE(f.nom_fr, '—') AS famille,
+          SUM(${SIGNE} * l.qte) AS qte, SUM(${SIGNE} * l.qte * l.prix_ht * (1 - l.remise_pct / 100) * (1 - d.remise_pct / 100)) AS ca, SUM(${SIGNE} * l.qte * COALESCE(l.cout, 0)) AS cout
+        FROM lignes l JOIN documents d ON d.id = l.document_id JOIN articles a ON a.id = l.article_id LEFT JOIN familles f ON f.id = a.famille_id
+        WHERE ${BASE} AND d.date BETWEEN ? AND ? GROUP BY a.id`, p.du, p.au)
+        .map((r) => ({ ...r, valeur: critere === 'qte' ? r.qte : critere === 'ca' ? r.ca : r.ca - r.cout })).filter((r) => r.valeur > 0).sort((a, b) => b.valeur - a.valeur);
+      const total = rows.reduce((t, r) => t + r.valeur, 0);
+      let cumul = 0;
+      const lignes = rows.map((r, i) => { const avant = cumul; cumul += r.valeur; const part = total ? (cumul / total) * 100 : 0; return { rang: i + 1, code: r.code, designation_fr: r.designation_fr, designation_ar: r.designation_ar, famille: r.famille, valeur: r2(r.valeur), part: r2(total ? (r.valeur / total) * 100 : 0), cumul: r2(part), classe: (total ? (avant / total) * 100 : 0) < 80 ? 'A' : (total ? (avant / total) * 100 : 0) < 95 ? 'B' : 'C' }; });
+      const classe = (c) => { const l = lignes.filter((x) => x.classe === c); return { nb: l.length, part: r2(l.reduce((t, x) => t + x.part, 0)) }; };
+      return { periode: p, critere, total: r2(total), classes: { A: classe('A'), B: classe('B'), C: classe('C') }, lignes };
+    },
+
+    /** Pertes et casses (déclarées en caisse ou au stock) : par type, article, jour ou mois, avec leur valeur au coût. */
+    rapport_pertes({ du, au, par = 'type' } = {}, user) {
+      autoriser(user, 'stock');
+      const p = periodePar(du, au);
+      const cles = { type: ['p.type', 'p.type'], article: ['a.id', 'a.designation_fr'], jour: ['p.date', 'p.date'], mois: ['substr(p.date, 1, 7)', 'substr(p.date, 1, 7)'] };
+      if (!cles[par]) erreur('Regroupement inconnu');
+      const voit = !!ext.droit(user, 'voir_prix_achat');
+      const [cle, lib] = cles[par];
+      const rows = q(`SELECT ${cle} AS cle, ${lib} AS libelle, COUNT(*) AS nb, SUM(p.qte) AS qte, SUM(p.qte * p.cout) AS valeur FROM pertes p JOIN articles a ON a.id = p.article_id
+        WHERE p.date BETWEEN ? AND ? GROUP BY ${cle} ORDER BY ${par === 'jour' || par === 'mois' ? 'cle' : 'valeur DESC'}`, p.du, p.au);
+      return { periode: p, par, voit_valeur: voit, total: voit ? r2(rows.reduce((t, r) => t + r.valeur, 0)) : null, lignes: rows.map((r) => ({ cle: r.cle, libelle: r.libelle, nb: r.nb, qte: r2(r.qte), valeur: voit ? r2(r.valeur) : null })) };
+    },
+
     /** Créances et dettes par ancienneté (courant, 1-30, 31-60, plus de 60 jours) : de quoi relancer ou payer dans l'ordre. */
     rapport_anciennete({ sens = 'C' } = {}, user) {
       autoriser(user, 'tresorerie');

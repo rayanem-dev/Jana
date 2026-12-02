@@ -162,3 +162,61 @@ test('caisse par vendeur : tickets, panier, remises, annulations, encaissements,
   const sansMarge = api.rapport_caisse({}, api.login({ login: 'resp', mdp: 'abcd12' }));
   assert.equal(sansMarge.lignes[0].marge, null);
 });
+
+test('rapports de stock : mouvements et fiche d\'un article, ruptures, péremptions, séries, ABC, pertes', () => {
+  const { api, admin, a, b, cai, db } = prepare();
+  const jour = (n = 0) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const client = api.tiers_enregistrer({ code: 'C1', type: 'C', nom_fr: 'Client' }, admin);
+  const fourn = db.prepare("SELECT id FROM tiers WHERE type = 'F'").get();
+  const tva = db.prepare('SELECT id FROM tva WHERE taux = 19').get().id;
+  const doc = (type, tiers, lignes) => api.documents_valider({ id: api.documents_enregistrer({ type, tiers_id: tiers.id, lignes: lignes.map((l) => ({ prix_ht: 100, tva_taux: 19, ...l })) }, admin).id }, admin);
+  // stock : A1 = 20 reçus, 8 vendus, 3 perdus, un ajustement de +1 ; B1 = 10 reçus, 10 vendus (rupture)
+  doc('FA', client, [{ article_id: a.id, qte: 8, prix_ht: 100 }]); doc('FA', client, [{ article_id: b.id, qte: 10, prix_ht: 40 }]);
+  api.perte_declarer({ article_id: a.id, qte: 3, type: 'casse' }, admin);
+  api.stock_ajuster({ article_id: a.id, depot_id: 1, qte_reelle: 10, note: 'Inventaire' }, admin);      // 20 - 8 - 3 = 9 → 10 : +1
+  const mv = api.rapport_stock_mouvements({ article_id: a.id }, admin);
+  assert.deepEqual(mv.lignes.map((l) => l.origine), ['achat', 'vente', 'perte', 'ajustement']);
+  assert.deepEqual([mv.ouverture, mv.cloture, mv.total_entrees, mv.total_sorties], [0, 10, 21, 11]);
+  assert.deepEqual(mv.lignes.map((l) => l.solde), [20, 12, 9, 10], 'solde progressif de la fiche de stock');
+  assert.equal(api.rapport_stock_mouvements({}, admin).lignes.every((l) => l.solde === null), true, 'sans article : pas de solde');
+  assert.deepEqual(api.rapport_stock_mouvements({ du: jour(1), au: jour(2) }, admin).lignes, [], 'période sans mouvement');
+  // ruptures
+  const ru = api.rapport_stock_ruptures({}, admin);
+  assert.equal(ru.lignes.find((l) => l.code === 'B1').etat, 'rupture');
+  assert.equal(ru.lignes.find((l) => l.code === 'B1').vendu_30j, 10);
+  assert.equal(ru.nb_ruptures, 1);
+  api.articles_enregistrer({ id: a.id, code: 'A1', designation_fr: 'Produit A', tva_id: tva, prix_achat: 50, prix_vente: 100, seuil_alerte: 20 }, admin);
+  const ru2 = api.rapport_stock_ruptures({}, admin);
+  assert.deepEqual([ru2.lignes.find((l) => l.code === 'A1').etat, ru2.lignes.find((l) => l.code === 'A1').manque, ru2.nb_sous_seuil], ['sous_seuil', 10, 1]);
+  // péremptions et séries
+  const l = api.articles_enregistrer({ code: 'LOT1', designation_fr: 'Yaourt', tva_id: tva, prix_achat: 50, prix_vente: 100, multi_lots: 1 }, admin);
+  doc('BR', fourn, [{ article_id: l.id, qte: 5, prix_ht: 50, lot_numero: 'VIEUX', lot_dlc: jour(-3) }]); doc('BR', fourn, [{ article_id: l.id, qte: 2, prix_ht: 50, lot_numero: 'FRAIS', lot_dlc: jour(30) }]);
+  const pe = api.rapport_peremptions({ jours: 60 }, admin);
+  assert.deepEqual([pe.lignes.length, pe.nb_perimes, pe.valeur_perimes, pe.valeur_a_venir], [2, 1, 250, 100]);
+  assert.equal(pe.lignes[0].numero, 'VIEUX'); assert.ok(pe.lignes[0].jours_restants < 0);
+  assert.equal(api.rapport_peremptions({ jours: 5 }, admin).lignes.length, 1, 'l\'horizon limite aux lots proches');
+  const sr = api.articles_enregistrer({ code: 'SER1', designation_fr: 'Téléphone', tva_id: tva, prix_achat: 50, prix_vente: 100, suivi_serie: 1, garantie_mois: 12 }, admin);
+  doc('BR', fourn, [{ article_id: sr.id, qte: 2, prix_ht: 50, series: 'S1\nS2' }]); doc('FA', client, [{ article_id: sr.id, qte: 1, series: ['S1'] }]);
+  const se = api.rapport_series({}, admin);
+  assert.deepEqual([se.en_stock, se.vendus, se.sous_garantie], [1, 1, 1]);
+  assert.equal(api.rapport_series({ statut: 'vendu' }, admin).lignes[0].client, 'Client');
+  // ABC : A1 (800) fait le gros du chiffre d'affaires, B1 (400) vient ensuite
+  const abc = api.rapport_abc({}, admin);
+  assert.equal(abc.lignes[0].code, 'A1'); assert.equal(abc.lignes[0].classe, 'A'); assert.equal(abc.total, abc.lignes.reduce((t, x) => t + x.valeur, 0));
+  assert.equal(abc.lignes.at(-1).cumul, 100);
+  assert.equal(api.rapport_abc({ critere: 'qte' }, admin).lignes[0].code, 'B1', 'par quantité, B1 (10) devance A1 (8)');
+  assert.throws(() => api.rapport_abc({ critere: 'xx' }, admin), /inconnu/);
+  // pertes
+  const pt = api.rapport_pertes({}, admin);
+  assert.deepEqual([pt.lignes[0].libelle, pt.lignes[0].qte, pt.lignes[0].valeur, pt.total], ['casse', 3, 150, 150]);
+  assert.equal(api.rapport_pertes({ par: 'article' }, admin).lignes[0].libelle, 'Produit A');
+  // droits : la caisse n'a pas le stock ; sans voir_prix_achat, pas de valeurs
+  assert.throws(() => api.rapport_stock_mouvements({}, cai), /Accès refusé/);
+  api.users_enregistrer({ login: 'mag', mdp: 'abcd12', nom: 'Mag', role: 'stock' }, admin);
+  const mag = api.login({ login: 'mag', mdp: 'abcd12' }); const id = db.prepare("SELECT id FROM users WHERE login = 'mag'").get().id;
+  api.acces_ecrire({ id, modules: api.profils_liste({}, admin).profils.find((p) => p.id === 'role:stock').modules, droits: { voir_prix_achat: false }, plafonds: {}, depots: [] }, admin);
+  const m2 = api.login({ login: 'mag', mdp: 'abcd12' });
+  assert.equal(api.rapport_peremptions({}, m2).valeur_perimes, null); assert.equal(api.rapport_pertes({}, m2).total, null);
+  assert.throws(() => api.rapport_abc({}, m2), /Accès refusé/, 'le chiffre d\'affaires reste réservé');
+  void mag;
+});
