@@ -117,6 +117,81 @@ export function creerAnalyse(db, api, o) {
       return { periode: p, collectee, deductible, total_collectee: somme(collectee), total_deductible: somme(deductible), a_payer: r2(somme(collectee) - somme(deductible)) };
     },
 
+    /** Recettes (encaissements) regroupées par mode de règlement, jour, mois, compte ou client. Les règlements « points » et « avoirs » ne sont pas de l'argent encaissé : exclus. */
+    rapport_recettes({ du, au, par = 'mode' } = {}, user) {
+      autoriser(user, 'tresorerie');
+      if (!ext.droit(user, 'voir_finances')) erreur('Accès refusé : trésorerie');
+      const p = periodePar(du, au);
+      const cles = { mode: ['r.mode', 'r.mode'], jour: ['r.date', 'r.date'], mois: ['substr(r.date, 1, 7)', 'substr(r.date, 1, 7)'], compte: ['r.compte_id', 'c.nom_fr'], tiers: ['COALESCE(r.tiers_id, 0)', "COALESCE(t.nom_fr, 'Comptoir')"] };
+      if (!cles[par]) erreur('Regroupement inconnu');
+      const [cle, lib] = cles[par];
+      const rows = q(`SELECT ${cle} AS cle, ${lib} AS libelle, MAX(c.nom_ar) AS nom_ar, COUNT(*) AS nb, SUM(r.montant) AS montant
+        FROM reglements r JOIN comptes c ON c.id = r.compte_id LEFT JOIN tiers t ON t.id = r.tiers_id
+        WHERE r.sens = 'E' AND r.mode NOT IN ('P','F','A') AND r.date BETWEEN ? AND ? GROUP BY ${cle} ORDER BY ${par === 'jour' || par === 'mois' ? 'cle' : 'montant DESC'}`, p.du, p.au);
+      const total = rows.reduce((t, r) => t + r.montant, 0);
+      return { periode: p, par, total: r2(total), lignes: rows.map((r) => ({ cle: r.cle, libelle: r.libelle, nom_ar: par === 'compte' ? r.nom_ar : null, nb: r.nb, montant: r2(r.montant), part: total ? r2((r.montant / total) * 100) : 0 })) };
+    },
+
+    /** Dépenses : charges de la caisse (loyer, salaires…) et règlements sortants (fournisseurs, autres), par catégorie, jour, mois ou compte. */
+    rapport_depenses({ du, au, par = 'categorie' } = {}, user) {
+      autoriser(user, 'tresorerie');
+      if (!ext.droit(user, 'voir_finances')) erreur('Accès refusé : trésorerie');
+      const p = periodePar(du, au);
+      if (!['categorie', 'jour', 'mois', 'compte'].includes(par)) erreur('Regroupement inconnu');
+      const lignesBrutes = [
+        ...q('SELECT c.date, c.type AS cat, c.montant, c.compte_id FROM charges c WHERE c.date BETWEEN ? AND ?', p.du, p.au),
+        ...q(`SELECT r.date, CASE WHEN t.type IN ('F','CF') THEN 'fournisseurs' ELSE 'autres_sorties' END AS cat, r.montant, r.compte_id
+              FROM reglements r LEFT JOIN tiers t ON t.id = r.tiers_id WHERE r.sens = 'S' AND r.mode NOT IN ('P','F','A') AND r.date BETWEEN ? AND ?`, p.du, p.au),
+      ];
+      const noms = new Map(q('SELECT id, nom_fr FROM comptes').map((c) => [c.id, c.nom_fr]));
+      const regr = new Map();
+      for (const l of lignesBrutes) {
+        const cle = par === 'categorie' ? l.cat : par === 'jour' ? l.date : par === 'mois' ? l.date.slice(0, 7) : (l.compte_id ?? 0);
+        const x = regr.get(cle) || { cle, libelle: par === 'compte' ? (noms.get(cle) ?? '—') : String(cle), nb: 0, montant: 0 };
+        x.nb += 1; x.montant += l.montant; regr.set(cle, x);
+      }
+      let rows = [...regr.values()];
+      rows = par === 'jour' || par === 'mois' ? rows.sort((a, b) => String(a.cle).localeCompare(String(b.cle))) : rows.sort((a, b) => b.montant - a.montant);
+      const total = rows.reduce((t, r) => t + r.montant, 0);
+      return { periode: p, par, total: r2(total), lignes: rows.map((r) => ({ ...r, montant: r2(r.montant), part: total ? r2((r.montant / total) * 100) : 0 })) };
+    },
+
+    /** Flux de trésorerie : entrées, sorties, net et solde cumulé (jour par jour, ou mois par mois au-delà de 93 jours), à partir du solde d'ouverture. */
+    rapport_flux({ du, au, compte_id } = {}, user) {
+      autoriser(user, 'tresorerie');
+      if (!ext.droit(user, 'voir_finances')) erreur('Accès refusé : trésorerie');
+      const p = periodePar(du, au);
+      const parMois = p.nb > 93;
+      const filtre = compte_id ? ' AND compte_id = ' + Number(compte_id) : '';
+      const hors = "mode NOT IN ('P','F','A')";
+      const initial = un(`SELECT COALESCE(SUM(solde_initial), 0) AS s FROM comptes WHERE 1 = 1${compte_id ? ' AND id = ' + Number(compte_id) : ''}`).s;
+      const avant = (sens) => un(`SELECT COALESCE(SUM(montant), 0) AS s FROM reglements WHERE sens = ? AND ${hors} AND date < ?${filtre}`, sens, p.du).s;
+      const chargesAvant = un(`SELECT COALESCE(SUM(montant), 0) AS s FROM charges WHERE date < ?${filtre}`, p.du).s;
+      const ouverture = r2(initial + avant('E') - avant('S') - chargesAvant);
+      const k = parMois ? 'substr(date, 1, 7)' : 'date';
+      const entrees = new Map(q(`SELECT ${k} AS k, SUM(montant) AS m FROM reglements WHERE sens = 'E' AND ${hors} AND date BETWEEN ? AND ?${filtre} GROUP BY k`, p.du, p.au).map((r) => [r.k, r.m]));
+      const sorties = new Map(q(`SELECT ${k} AS k, SUM(montant) AS m FROM reglements WHERE sens = 'S' AND ${hors} AND date BETWEEN ? AND ?${filtre} GROUP BY k`, p.du, p.au).map((r) => [r.k, r.m]));
+      for (const r of q(`SELECT ${k} AS k, SUM(montant) AS m FROM charges WHERE date BETWEEN ? AND ?${filtre} GROUP BY k`, p.du, p.au)) sorties.set(r.k, (sorties.get(r.k) || 0) + r.m);
+      const periodes = [];
+      if (parMois) { const fin = p.au.slice(0, 7); for (let m = p.du.slice(0, 7); m <= fin; m = iso(new Date(`${m}-15T12:00:00Z`).setUTCMonth(new Date(`${m}-15T12:00:00Z`).getUTCMonth() + 1)).slice(0, 7)) periodes.push(m); }
+      else for (let d = p.du; d <= p.au; d = ajouterJours(d, 1)) periodes.push(d);
+      let solde = ouverture;
+      const lignes = periodes.map((kk) => { const e = r2(entrees.get(kk) || 0); const sx = r2(sorties.get(kk) || 0); solde = r2(solde + e - sx); return { k: kk, entrees: e, sorties: sx, net: r2(e - sx), solde }; });
+      return { periode: p, ouverture, cloture: solde, total_entrees: r2(lignes.reduce((t, l) => t + l.entrees, 0)), total_sorties: r2(lignes.reduce((t, l) => t + l.sorties, 0)), lignes };
+    },
+
+    /** Chèques reçus (clients) et émis (fournisseurs) sur la période. Jana n'enregistre pas la remise en banque : la liste est celle des règlements par chèque. */
+    rapport_cheques({ du, au } = {}, user) {
+      autoriser(user, 'tresorerie');
+      if (!ext.droit(user, 'voir_finances')) erreur('Accès refusé : trésorerie');
+      const p = periodePar(du, au);
+      const lignes = q(`SELECT r.date, r.sens, COALESCE(t.nom_fr, '—') AS tiers, t.nom_ar AS tiers_ar, COALESCE(r.num_piece, '') AS piece, r.montant, c.nom_fr AS compte
+        FROM reglements r JOIN comptes c ON c.id = r.compte_id LEFT JOIN tiers t ON t.id = r.tiers_id WHERE r.mode = 'C' AND r.date BETWEEN ? AND ? ORDER BY r.date, r.id`, p.du, p.au)
+        .map((r) => ({ ...r, montant: r2(r.montant) }));
+      const somme = (s) => r2(lignes.filter((l) => l.sens === s).reduce((t, l) => t + l.montant, 0));
+      return { periode: p, recus: somme('E'), emis: somme('S'), lignes };
+    },
+
     /** Créances et dettes par ancienneté (courant, 1-30, 31-60, plus de 60 jours) : de quoi relancer ou payer dans l'ordre. */
     rapport_anciennete({ sens = 'C' } = {}, user) {
       autoriser(user, 'tresorerie');

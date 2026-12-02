@@ -25,7 +25,7 @@ export function exporterCsv(nom: string, colonnes: string[], lignes: Cell[][]) {
 }
 
 function nomFichier(nom: string) {
-  return nom.replace(/[^\w؀-ۿ-]+/g, '_');
+  return nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w؀-ۿ-]+/g, '_');
 }
 
 function telecharger(nom: string, blob: Blob) {

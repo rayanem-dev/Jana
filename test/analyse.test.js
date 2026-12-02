@@ -56,3 +56,28 @@ test('rapports : ventes regroupées, achats, TVA, stock valorisé, ancienneté',
   assert.throws(() => api.rapport_stock_valorise({}, cai), /Accès refusé/);
   assert.deepEqual(api.rapport_anciennete({ sens: 'F' }, admin).tranches.slice(0, 1).length, 1);
 });
+
+test('trésorerie : recettes, dépenses, flux et chèques cohérents avec le solde des comptes', () => {
+  const { api, admin, a, cai, db } = prepare();
+  api.pos_ouvrir({ fond: 0 }, cai);
+  api.pos_valider_ticket({ lignes: [{ article_id: a.id, qte: 2 }], paiements: [{ mode: 'E', montant: 238 }] }, cai);   // 238 en espèces
+  const client = api.tiers_enregistrer({ code: 'C1', type: 'C', nom_fr: 'Client' }, admin);
+  const fac = api.documents_valider({ id: api.documents_enregistrer({ type: 'FA', tiers_id: client.id, lignes: [{ article_id: a.id, qte: 3, prix_ht: 100, tva_taux: 19 }] }, admin).id }, admin);
+  api.reglements_enregistrer({ tiers_id: client.id, compte_id: 1, sens: 'E', mode: 'C', num_piece: 'CHQ-001', montant: 357, documents: [{ document_id: fac.id, montant: 357 }] }, admin);     // chèque 357
+  api.charge_ajouter({ designation: 'Loyer', montant: 100, type: 'loyer', compte_id: 1 }, cai);
+  const r = api.rapport_recettes({ par: 'mode' }, admin);
+  assert.equal(r.total, 595); assert.deepEqual(r.lignes.map((l) => [l.libelle, l.montant]).sort(), [['C', 357], ['E', 238]]);
+  assert.equal(api.rapport_recettes({ par: 'jour' }, admin).lignes.length, 1);
+  assert.ok(api.rapport_recettes({ par: 'compte' }, admin).lignes[0].libelle);
+  const d = api.rapport_depenses({ par: 'categorie' }, admin);
+  assert.equal(d.total, d.lignes.reduce((t, l) => t + l.montant, 0)); assert.equal(d.lignes.find((l) => l.cle === 'loyer').montant, 100);
+  const f = api.rapport_flux({}, admin);
+  const solde = api.compte_solde({ id: 1 });
+  assert.equal(f.cloture, solde, 'le solde de clôture du flux est celui du compte');
+  assert.equal(f.total_entrees - f.total_sorties, f.cloture - f.ouverture);
+  const ch = api.rapport_cheques({}, admin);
+  assert.deepEqual([ch.recus, ch.emis, ch.lignes.length, ch.lignes[0].piece], [357, 0, 1, 'CHQ-001']);
+  assert.throws(() => api.rapport_recettes({}, cai), /Accès refusé/, 'la caisse ne voit pas la trésorerie');
+  assert.throws(() => api.rapport_recettes({ par: 'xx' }, admin), /inconnu/);
+  void db;
+});

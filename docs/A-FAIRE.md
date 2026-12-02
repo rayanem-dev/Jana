@@ -207,4 +207,13 @@ Le domaine « Listes à exporter aussi » du catalogue : `BarreExport` branché 
 - Contrôle au-delà du journal brut (événements à ajouter avant de pouvoir les exporter).
 - La vraie page « centre de rapports » (recherche, catégories, favoris) — toujours pas commencée.
 
+### Fait le 02/12/2026 (version 0.9.4, lot 2 — étape 4) : trésorerie (reprise de la pause)
+La pause du propriétaire est levée : il continuait **dans cette session** (« l'ailleurs » de la note précédente). Reprise à la version 0.9.3.
+- **Quatre nouveaux rapports** dans Rapports → Analyses, avec export Excel/PDF (`BarreExport`) et graphiques : **Recettes (encaissements)** par mode, jour, mois, compte ou client ; **Dépenses** (charges de la caisse + règlements sortants fournisseurs/autres) par catégorie, jour, mois ou compte ; **Flux de trésorerie** (entrées, sorties, net, solde cumulé, solde d'ouverture et de clôture) ; **Chèques** reçus et émis. Noyau : `rapport_recettes`, `rapport_depenses`, `rapport_flux`, `rapport_cheques` dans `core/analyse.js`. Réservés au droit `voir_finances` (et module trésorerie). Les règlements « points / fidélité / avoirs » (modes P, F, A) ne comptent pas comme argent encaissé.
+- Le solde de clôture du flux est vérifié égal au solde du compte (`compte_solde`) par un test.
+- **Limite honnête** : Jana n'enregistre pas la remise en banque d'un chèque ; le rapport liste donc les règlements par chèque, il ne peut pas dire « à encaisser ». Pour un vrai suivi : ajouter un statut (reçu / remis en banque / encaissé / impayé) sur les règlements par chèque.
+- Correctif : les accents disparaissaient des noms de fichiers exportés (`Flux_de_tr_sorerie.xlsx`) ; ils sont maintenant retirés proprement (`Flux_de_tresorerie.xlsx`).
+- Testé : `tsc`, build, tests (dont 1 nouveau pour la trésorerie), parcours réel sous Electron : 4 rapports, Excel téléchargé, aucune erreur console. Sous Linux seulement.
+- **Reste du lot 2** : caisse par vendeur/caissier sur une période ; rapports de stock plus poussés (fiche article, ruptures, péremptions, séries, ABC) ; contrôle (opérations sensibles, connexions échouées) ; page « centre de rapports » (recherche, catégories, favoris) ; statut des chèques ; refonte du réapprovisionnement (écran « À commander » dans Achats). Piste d'amélioration : la courbe du solde démarre à zéro (axe), elle paraît plate sur une courte période.
+
 **Pause demandée par le propriétaire le 02/12/2026 (03h55)** : il continue ailleurs. Tout ce qui précède (jusqu'à la version 0.9.3) est testé, commité et poussé sur `main` — rien en attente. Prochaine étape prévue à la reprise : Trésorerie (`Tresorerie.tsx`, pas encore regardé), puis le reste du « Reste à faire » ci-dessus, sauf autre priorité donnée par le propriétaire.
