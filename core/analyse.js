@@ -194,6 +194,57 @@ export function creerAnalyse(db, api, o) {
       };
     },
 
+    /** Caisse par vendeur / caissier : ventes, panier moyen, remises, annulations, encaissements par mode, sessions et écarts de caisse.
+     *  `par` : vendeur (une ligne par vendeur), jour (toutes caisses confondues) ou vendeur_jour. Réservé au droit « voir_ca » : il dévoile le travail des autres. */
+    rapport_caisse({ du, au, par = 'vendeur', user_id } = {}, user) {
+      autoriser(user, 'ventes');
+      if (!ext.droit(user, 'voir_ca')) erreur('Accès refusé : chiffre d\'affaires');
+      if (!['vendeur', 'jour', 'vendeur_jour'].includes(par)) erreur('Regroupement inconnu');
+      const marges = !!ext.droit(user, 'marges');
+      const p = periodePar(du, au);
+      const filtre = user_id ? Number(user_id) : null;
+      const cle = (jour, uid) => (par === 'vendeur' ? String(uid ?? 0) : par === 'jour' ? jour : `${jour}|${uid ?? 0}`);
+      const noms = new Map(q('SELECT id, COALESCE(nom, login) AS nom FROM users').map((u) => [u.id, u.nom]));
+      const lignes = new Map();
+      const ligne = (jour, uid) => {
+        const k = cle(jour, uid);
+        if (!lignes.has(k)) lignes.set(k, { cle: k, jour: par === 'vendeur' ? null : jour, user_id: par === 'jour' ? null : (uid ?? 0), vendeur: par === 'jour' ? null : (noms.get(uid) ?? '—'),
+          tickets: 0, ca_ht: 0, ca_ttc: 0, remises: 0, annulations: 0, montant_annul: 0, especes: 0, cheques: 0, cartes: 0, virements: 0, autres: 0, sessions: 0, ecart: 0, sessions_ecart: 0, cout: 0 });
+        return lignes.get(k);
+      };
+      const ou = (col) => (filtre ? ` AND ${col} = ${filtre}` : '');
+      // Tickets de caisse et annulations (avoirs issus d'un ticket)
+      for (const d of q(`SELECT d.id, d.date, d.user_id, d.type, d.total_ht, d.net_a_payer, d.total_remise,
+            COALESCE((SELECT SUM(l.qte * l.prix_ht * l.remise_pct / 100) FROM lignes l WHERE l.document_id = d.id), 0) AS remises_lignes,
+            COALESCE((SELECT SUM(l.qte * COALESCE(l.cout, 0)) FROM lignes l WHERE l.document_id = d.id), 0) AS cout
+          FROM documents d WHERE d.domaine = 'V' AND d.statut = 'valide' AND (d.type = 'TK' OR (d.type = 'AV' AND d.origine_id IN (SELECT id FROM documents WHERE type = 'TK')))
+            AND d.date BETWEEN ? AND ?${ou('d.user_id')}`, p.du, p.au)) {
+        const l = ligne(d.date, d.user_id);
+        if (d.type === 'TK') { l.tickets += 1; l.ca_ht += d.total_ht; l.ca_ttc += d.net_a_payer; l.remises += d.total_remise + d.remises_lignes; l.cout += d.cout; }
+        else { l.annulations += 1; l.montant_annul += d.net_a_payer; }
+      }
+      // Encaissements de la caisse, par mode (argent réellement reçu : les bons, points et avoirs vont dans « autres »)
+      for (const r of q(`SELECT r.date, r.user_id, r.mode, r.sens, r.montant FROM reglements r WHERE r.session_id IS NOT NULL AND r.date BETWEEN ? AND ?${ou('r.user_id')}`, p.du, p.au)) {
+        const l = ligne(r.date, r.user_id); const m = r.sens === 'E' ? r.montant : -r.montant;
+        if (r.mode === 'E') l.especes += m; else if (r.mode === 'C') l.cheques += m; else if (r.mode === 'B') l.cartes += m; else if (r.mode === 'V') l.virements += m; else l.autres += m;
+      }
+      // Sessions de caisse et écarts à la clôture
+      for (const s of q(`SELECT substr(ouvert_le, 1, 10) AS jour, user_id, ecart FROM sessions_caisse WHERE substr(ouvert_le, 1, 10) BETWEEN ? AND ?${ou('user_id')}`, p.du, p.au)) {
+        const l = ligne(s.jour, s.user_id); l.sessions += 1;
+        if (s.ecart !== null && Math.abs(s.ecart) > 0.005) { l.ecart += s.ecart; l.sessions_ecart += 1; }
+      }
+      let rows = [...lignes.values()].map((l) => ({
+        cle: l.cle, jour: l.jour, user_id: l.user_id, vendeur: l.vendeur, tickets: l.tickets, ca_ht: r2(l.ca_ht), ca_ttc: r2(l.ca_ttc), panier: l.tickets ? r2(l.ca_ttc / l.tickets) : 0,
+        remises: r2(l.remises), taux_remise: l.ca_ht + l.remises ? r2((l.remises / (l.ca_ht + l.remises)) * 100) : 0, annulations: l.annulations, montant_annul: r2(l.montant_annul),
+        especes: r2(l.especes), cheques: r2(l.cheques), cartes: r2(l.cartes), virements: r2(l.virements), autres: r2(l.autres), sessions: l.sessions, ecart: r2(l.ecart), sessions_ecart: l.sessions_ecart,
+        marge: marges ? r2(l.ca_ht - l.cout) : null, taux_marge: marges && l.ca_ht ? r2(((l.ca_ht - l.cout) / l.ca_ht) * 100) : null,
+      }));
+      rows = par === 'vendeur' ? rows.sort((a, b) => b.ca_ttc - a.ca_ttc) : rows.sort((a, b) => String(a.cle).localeCompare(String(b.cle)));
+      const somme = (k) => r2(rows.reduce((t, r) => t + (r[k] || 0), 0));
+      const tickets = rows.reduce((t, r) => t + r.tickets, 0);
+      return { periode: p, par, marges, lignes: rows, total: { tickets, ca_ht: somme('ca_ht'), ca_ttc: somme('ca_ttc'), panier: tickets ? r2(somme('ca_ttc') / tickets) : 0, remises: somme('remises'), annulations: rows.reduce((t, r) => t + r.annulations, 0), montant_annul: somme('montant_annul'), ecart: somme('ecart'), marge: marges ? somme('marge') : null } };
+    },
+
     /** Créances et dettes par ancienneté (courant, 1-30, 31-60, plus de 60 jours) : de quoi relancer ou payer dans l'ordre. */
     rapport_anciennete({ sens = 'C' } = {}, user) {
       autoriser(user, 'tresorerie');

@@ -124,3 +124,41 @@ test('chèques : suivi reçu → remis → encaissé, impayé avec annulation de
   assert.throws(() => api.cheques_liste({}, cai), /Accès refusé/, 'la caisse n\'a pas la trésorerie');
   assert.throws(() => api.reglements_enregistrer({ compte_id: 1, sens: 'E', mode: 'C', montant: 10, cheque_echeance: 'demain' }, admin), /échéance invalide/);
 });
+
+test('caisse par vendeur : tickets, panier, remises, annulations, encaissements, écarts, regroupements et droits', () => {
+  const { api, admin, a, b, cai, cai2, db } = prepare();
+  api.users_enregistrer({ login: 'resp', mdp: 'abcd12', nom: 'Responsable', role: 'ventes' }, admin);
+  const sup = { login: 'resp', mdp: 'abcd12' };
+  api.pos_ouvrir({ fond: 100 }, cai); api.pos_ouvrir({ fond: 100 }, cai2);
+  const t1 = api.pos_valider_ticket({ lignes: [{ article_id: a.id, qte: 2 }], paiements: [{ mode: 'E', montant: 238 }] }, cai).document;                               // 200 HT, 238 TTC
+  api.pos_valider_ticket({ lignes: [{ article_id: b.id, qte: 5 }], remise_pct: 10, paiements: [{ mode: 'E', montant: 214.2 }], superviseur: sup }, cai);             // 200 - 10 % = 180 HT, 214,20 TTC
+  api.pos_valider_ticket({ lignes: [{ article_id: a.id, qte: 1 }], paiements: [{ mode: 'E', montant: 119 }] }, cai2);                                                 // 100 HT, 119 TTC
+  api.pos_annuler_ticket({ id: t1.id, superviseur: sup }, cai);                                                                                                         // annulation du premier ticket de cai
+  const sessions = db.prepare('SELECT id, user_id FROM sessions_caisse ORDER BY id').all();
+  const bilan = api.pos_bilan({ id: sessions[0].id }, cai);
+  api.pos_cloturer({ especes_comptees: bilan.especes_attendues - 5 }, cai);                                                                                             // écart de −5 pour cai
+
+  const r = api.rapport_caisse({}, admin);
+  const sara = r.lignes.find((l) => l.vendeur === 'Sara'); const omar = r.lignes.find((l) => l.vendeur === 'Omar');
+  assert.deepEqual([sara.tickets, sara.ca_ht, sara.ca_ttc, sara.panier], [2, 380, 452.2, 226.1]);
+  assert.deepEqual([sara.remises, sara.taux_remise, sara.annulations, sara.montant_annul], [20, 5, 1, 238]);
+  assert.deepEqual([sara.sessions, sara.ecart, sara.sessions_ecart], [1, -5, 1]);
+  assert.equal(sara.especes, 214.2, 'les espèces encaissées, nettes du remboursement de l\'annulation');
+  assert.deepEqual([omar.tickets, omar.ca_ttc, omar.especes, omar.ecart, omar.sessions_ecart], [1, 119, 119, 0, 0]);
+  assert.equal(r.lignes[0].vendeur, 'Sara', 'classé par chiffre d\'affaires décroissant');
+  assert.deepEqual([r.total.tickets, r.total.ca_ttc, r.total.panier, r.total.annulations], [3, 571.2, 190.4, 1]);
+  assert.equal(sara.marge, 380 - (2 * 50 + 5 * 20), 'marge sur les tickets de la vendeuse (hors annulation, comptée à part)');
+  // regroupements et filtre
+  assert.equal(api.rapport_caisse({ par: 'jour' }, admin).lignes.length, 1);
+  assert.equal(api.rapport_caisse({ par: 'jour' }, admin).lignes[0].tickets, 3);
+  assert.equal(api.rapport_caisse({ par: 'vendeur_jour' }, admin).lignes.length, 2);
+  assert.deepEqual(api.rapport_caisse({ user_id: cai2.id }, admin).lignes.map((l) => l.vendeur), ['Omar']);
+  assert.throws(() => api.rapport_caisse({ par: 'xx' }, admin), /inconnu/);
+  // droits : la caisse ne voit pas le travail des autres ; sans « marges », pas de marge
+  assert.throws(() => api.rapport_caisse({}, cai), /Accès refusé/);
+  const ven = api.login({ login: 'resp', mdp: 'abcd12' });
+  api.users_enregistrer({ id: ven.id, login: 'resp', nom: 'Responsable', role: 'ventes' }, admin);
+  api.acces_ecrire({ id: ven.id, modules: api.profils_liste({}, admin).profils.find((p) => p.id === 'role:ventes').modules, droits: { voir_ca: true, marges: false }, plafonds: {}, depots: [] }, admin);
+  const sansMarge = api.rapport_caisse({}, api.login({ login: 'resp', mdp: 'abcd12' }));
+  assert.equal(sansMarge.lignes[0].marge, null);
+});

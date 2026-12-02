@@ -16,12 +16,12 @@ const debutMois = () => `${iso(new Date()).slice(0, 7)}-01`;
 export default function Analyses() {
   const t = useT();
   const { langue } = useLangue();
-  const [type, setType] = useState<'ventes' | 'achats' | 'stock' | 'tva' | 'age' | 'recettes' | 'depenses' | 'flux' | 'cheques'>('ventes');
+  const [type, setType] = useState<'ventes' | 'achats' | 'stock' | 'tva' | 'age' | 'recettes' | 'depenses' | 'flux' | 'cheques' | 'caisse'>('ventes');
   const [par, setPar] = useState('article');
   const [sens, setSens] = useState<'C' | 'F'>('C');
   const [du, setDu] = useState(debutMois());
   const [au, setAu] = useState(iso(new Date()));
-  const parOptions = type === 'achats' ? ['fournisseur', 'article', 'mois'] : type === 'recettes' ? ['mode', 'jour', 'mois', 'compte', 'tiers'] : type === 'depenses' ? ['categorie', 'jour', 'mois', 'compte'] : ['article', 'famille', 'client', 'caissier', 'jour', 'mois'];
+  const parOptions = type === 'achats' ? ['fournisseur', 'article', 'mois'] : type === 'recettes' ? ['mode', 'jour', 'mois', 'compte', 'tiers'] : type === 'depenses' ? ['categorie', 'jour', 'mois', 'compte'] : type === 'caisse' ? ['vendeur', 'jour', 'vendeur_jour'] : ['article', 'famille', 'client', 'caissier', 'jour', 'mois'];
   const parEff = parOptions.includes(par) ? par : parOptions[0];
 
   const [rap, , err] = useCharge<Rapport | null>(async () => {
@@ -48,6 +48,19 @@ export default function Analyses() {
       const r = await appel<{ collectee: { taux: number; base: number; tva: number }[]; deductible: { taux: number; base: number; tva: number }[]; total_collectee: number; total_deductible: number; a_payer: number }>('rapport_tva', { du, au });
       const lignes: Cell[][] = [...r.collectee.map((x) => [t('ta_collectee'), `${x.taux} %`, x.base, x.tva]), ...r.deductible.map((x) => [t('ta_deductible'), `${x.taux} %`, x.base, x.tva])];
       return { titre: t('ta_r_tva'), colonnes: [t('type'), t('ta_taux'), t('ta_base'), t('tva')], lignes, resume: [[t('ta_collectee'), fmt(r.total_collectee)], [t('ta_deductible'), fmt(r.total_deductible)], [r.a_payer >= 0 ? t('ta_a_payer') : t('ta_credit_tva'), fmt(Math.abs(r.a_payer))]] };
+    }
+    if (type === 'caisse') {
+      type L = { cle: string; jour: string | null; vendeur: string | null; tickets: number; ca_ttc: number; panier: number; remises: number; taux_remise: number; annulations: number; montant_annul: number; especes: number; cheques: number; cartes: number; virements: number; sessions: number; ecart: number; marge: number | null };
+      const r = await appel<{ marges: boolean; lignes: L[]; total: { tickets: number; ca_ttc: number; panier: number; remises: number; annulations: number; montant_annul: number; ecart: number; marge: number | null } }>('rapport_caisse', { du, au, par: parEff });
+      const debut: string[] = parEff === 'vendeur' ? [t('ta_par_vendeur')] : parEff === 'jour' ? [t('date')] : [t('date'), t('ta_par_vendeur')];
+      const cellDebut = (l: L): Cell[] => (parEff === 'vendeur' ? [l.vendeur] : parEff === 'jour' ? [l.jour] : [l.jour, l.vendeur]);
+      const col = [...debut, t('cv_tickets'), t('cv_ca_ttc'), t('ta_panier'), t('cv_remises'), t('cv_taux_remise'), t('cv_annul'), t('cv_montant_annul'), t('cv_especes'), t('cv_cheques'), t('cv_cartes'), t('cv_sessions'), t('cv_ecart'), ...(r.marges ? [t('ta_marge')] : [])];
+      const formats: ('n' | 'q' | 'pct' | undefined)[] = [...debut.map(() => undefined), 'n', undefined, undefined, undefined, 'pct', 'n', undefined, undefined, undefined, undefined, 'n'];
+      return { titre: `${t('ta_r_caisse')} — ${t(`ta_par_${parEff}`)}`, colonnes: col, formats,
+        lignes: r.lignes.map((l) => [...cellDebut(l), l.tickets, l.ca_ttc, l.panier, l.remises, l.taux_remise, l.annulations, l.montant_annul, l.especes, l.cheques, l.cartes + l.virements, l.sessions, l.ecart, ...(r.marges ? [l.marge] : [])]),
+        resume: [[t('cv_tickets'), String(r.total.tickets)], [t('cv_ca_ttc'), fmt(r.total.ca_ttc)], [t('ta_panier'), fmt(r.total.panier)], [t('cv_remises'), fmt(r.total.remises)], [t('cv_montant_annul'), fmt(r.total.montant_annul)], [t('cv_ecart'), fmt(r.total.ecart)]],
+        graphe: parEff === 'vendeur' ? r.lignes.slice(0, 10).map((l) => ({ libelle: l.vendeur ?? '', valeur: l.ca_ttc })) : undefined,
+        serie: parEff === 'jour' ? r.lignes.map((l) => ({ k: l.jour ?? '', ca: l.ca_ttc })) : undefined } as Rapport;
     }
     if (type === 'recettes' || type === 'depenses') {
       const recettes = type === 'recettes';
@@ -80,15 +93,15 @@ export default function Analyses() {
       graphe: r.lignes.slice(0, 10).map((l) => ({ libelle: nomT(l), valeur: l.total })), resume: [[t('ta_courant'), fmt(r.tranches[0])], [t('ta_j30'), fmt(r.tranches[1])], [t('ta_j60'), fmt(r.tranches[2])], [t('ta_j61'), fmt(r.tranches[3])]] };
   }, [type, parEff, sens, du, au, langue], null);
 
-  const dateBloc = ['ventes', 'achats', 'tva', 'recettes', 'depenses', 'flux', 'cheques'].includes(type);
+  const dateBloc = ['ventes', 'achats', 'tva', 'recettes', 'depenses', 'flux', 'cheques', 'caisse'].includes(type);
   return (
     <>
       <div className="periodes masque-impression">
-        {(['ventes', 'achats', 'stock', 'recettes', 'depenses', 'flux', 'cheques', 'tva', 'age'] as const).map((k) => <button key={k} className={type === k ? 'actif' : ''} onClick={() => setType(k)}>{t(k === 'age' ? 'ta_r_age' : `ta_r_${k}`)}</button>)}
+        {(['ventes', 'caisse', 'achats', 'stock', 'recettes', 'depenses', 'flux', 'cheques', 'tva', 'age'] as const).map((k) => <button key={k} className={type === k ? 'actif' : ''} onClick={() => setType(k)}>{t(k === 'age' ? 'ta_r_age' : `ta_r_${k}`)}</button>)}
       </div>
       <div className="periodes masque-impression">
         {dateBloc && <><Champ label={t('ta_du')}><input type="date" value={du} onChange={(e) => setDu(e.target.value)} /></Champ><Champ label={t('ta_au')}><input type="date" value={au} onChange={(e) => setAu(e.target.value)} /></Champ></>}
-        {(type === 'ventes' || type === 'achats' || type === 'recettes' || type === 'depenses') && <Champ label={t('ta_par')}><select value={parEff} onChange={(e) => setPar(e.target.value)}>{parOptions.map((p) => <option key={p} value={p}>{t(`ta_par_${p}`)}</option>)}</select></Champ>}
+        {(type === 'ventes' || type === 'achats' || type === 'recettes' || type === 'depenses' || type === 'caisse') && <Champ label={t('ta_par')}><select value={parEff} onChange={(e) => setPar(e.target.value)}>{parOptions.map((p) => <option key={p} value={p}>{t(`ta_par_${p}`)}</option>)}</select></Champ>}
         {type === 'age' && <Champ label={t('type')}><select value={sens} onChange={(e) => setSens(e.target.value as 'C' | 'F')}><option value="C">{t('ta_sens_c')}</option><option value="F">{t('ta_sens_f')}</option></select></Champ>}
         <div className="fin" style={{ marginInlineStart: 'auto', display: 'flex', gap: 8 }}>
           <BarreExport rapport={rap} periode={dateBloc ? `${du} → ${au}` : undefined} />
