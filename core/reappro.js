@@ -29,7 +29,13 @@ export function creerReappro(db, api, o) {
       else if (r.suspendu === 'reporte' && (!r.jusqua || r.jusqua >= aujour)) etat = 'reporte';
       else if (r.commandee - r.en_brouillon >= manque - 1e-9 && manque > 0) etat = 'en_commande';
       else if (!habituel) etat = 'sans_fournisseur';
-      return { ...r, critique: r.stock_critique > 0 && r.qte <= r.stock_critique, manque, fournisseur_id: habituel?.tiers_id ?? null, fournisseur: habituel?.nom ?? null, origine_fournisseur: habituel?.origine ?? null, etat };
+      // Quantité proposée : la dernière quantité commandée à ce fournisseur, ou ce qu'il faut pour atteindre le stock cible (hors commandes déjà validées).
+      const reste = Math.max(0, arrondi3(manque - (r.commandee - r.en_brouillon)));
+      const der = habituel ? derniereQte(r.id, habituel.tiers_id) : null;
+      const prix = der?.prix_ht > 0 ? der.prix_ht : coutDe(r);
+      const tva = un('SELECT t.taux FROM articles x LEFT JOIN tva t ON t.id = x.tva_id WHERE x.id = ?', r.id)?.taux ?? 0;
+      return { ...r, critique: r.stock_critique > 0 && r.qte <= r.stock_critique, manque, fournisseur_id: habituel?.tiers_id ?? null, fournisseur: habituel?.nom ?? null, origine_fournisseur: habituel?.origine ?? null, etat,
+        qte_proposee: Math.max(1, der ? Math.max(der.qte, reste) : reste), prix: arrondi2(prix), tva_taux: tva, derniere_qte: der?.qte ?? null, brouillon: r.en_brouillon > 0 && r.commandee >= manque - 1e-9 };
     });
   }
 
@@ -98,6 +104,40 @@ export function creerReappro(db, api, o) {
         return { article_id: a.id, article_code: a.code, designation: a.designation_fr, qte: Math.max(1, qte), prix_ht: arrondi2(prix), tva_taux: tva, stock: a.qte, seuil: a.seuil_alerte, critique: a.critique, derniere_qte: der?.qte ?? null, derniere_date: der?.date ?? null, source: der ? 'historique' : 'calcul' };
       });
       return { fournisseur_id: Number(fournisseur_id), lignes };
+    },
+
+    /**
+     * Écran « À commander » (Achats) : crée un brouillon de commande fournisseur par fournisseur, d'après les lignes cochées.
+     * Chaque ligne porte son fournisseur et sa quantité. Le fournisseur choisi pour un article qui n'en avait pas devient son fournisseur principal.
+     */
+    reappro_commander({ lignes, depot_id = 1 }, user) {
+      autoriser(user, 'achats', true);
+      const ls = (lignes || []).filter((l) => num(l.qte) > 0);
+      if (!ls.length) erreur('Rien à commander : cochez au moins un article avec une quantité');
+      const nom = (id) => un('SELECT designation_fr FROM articles WHERE id = ?', id)?.designation_fr ?? `article ${id}`;
+      const sans = ls.filter((l) => !l.fournisseur_id).map((l) => nom(l.article_id));
+      if (sans.length) erreur(`Choisissez un fournisseur pour : ${sans.slice(0, 3).join(', ')}${sans.length > 3 ? ` (+${sans.length - 3} autres)` : ''}`);
+      for (const l of ls) if (!un("SELECT 1 AS x FROM tiers WHERE id = ? AND type IN ('F','CF') AND bloque = 0", l.fournisseur_id)) erreur(`Fournisseur invalide ou bloqué pour : ${nom(l.article_id)}`);
+      const aMemoriser = ls.filter((l) => !fournisseurHabituel(l.article_id));      // à calculer avant la création : le brouillon deviendrait lui-même l'« historique »
+      return transaction(db, () => {
+        const parF = new Map();
+        for (const l of ls) { if (!parF.has(Number(l.fournisseur_id))) parF.set(Number(l.fournisseur_id), []); parF.get(Number(l.fournisseur_id)).push(l); }
+        const documents = [...parF].map(([tiers_id, items]) => {
+          const d = api.documents_enregistrer({ domaine: 'A', type: 'CA', tiers_id, depot_id, lignes: items.map((l) => {
+            const a = un('SELECT a.*, t.taux AS tva_taux FROM articles a LEFT JOIN tva t ON t.id = a.tva_id WHERE a.id = ?', l.article_id);
+            if (!a) erreur('Article introuvable');
+            const der = derniereQte(a.id, tiers_id);
+            return { article_id: a.id, designation: a.designation_fr, qte: num(l.qte), prix_ht: num(l.prix, der?.prix_ht > 0 ? der.prix_ht : coutDe(a)), tva_taux: num(a.tva_taux) };
+          }) }, user);
+          return { id: d.id, ref: d.ref ?? '', fournisseur: un('SELECT nom_fr FROM tiers WHERE id = ?', tiers_id)?.nom_fr, nb_lignes: items.length, total_ht: d.total_ht ?? null };
+        });
+        for (const l of aMemoriser) {
+          run('UPDATE article_fournisseurs SET principal = 0 WHERE article_id = ?', l.article_id);
+          if (!un('SELECT 1 AS x FROM article_fournisseurs WHERE article_id = ? AND tiers_id = ?', l.article_id, l.fournisseur_id)) run('INSERT INTO article_fournisseurs (article_id, tiers_id, principal) VALUES (?,?,1)', l.article_id, l.fournisseur_id);
+          else run('UPDATE article_fournisseurs SET principal = 1 WHERE article_id = ? AND tiers_id = ?', l.article_id, l.fournisseur_id);
+        }
+        return { documents, articles: ls.length };
+      });
     },
 
     /** Reporte (jusqu'à une date), désactive ou réactive l'alerte d'un article ; ou lui attribue un nouveau fournisseur. */

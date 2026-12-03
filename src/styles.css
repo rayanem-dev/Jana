@@ -306,3 +306,4 @@ textarea.zone-collage { width: 100%; min-height: 96px; margin-top: 8px; font-fam
 .sous-total { font-weight: 700; }
 @media print { .lateral, .periodes, .onglets, .masque-impression, button { display: none !important; } .appli { display: block; } .panneau, .carte { break-inside: avoid; } }
 .graphe-svg .axe, .anneau-total { direction: ltr; unicode-bidi: isolate; }
+.invalide { outline: 2px solid var(--alerte); }

@@ -40,7 +40,7 @@ export function totaux(d: Pick<Doc, 'lignes' | 'remise_pct' | 'timbre_actif'>, e
 
 const seriesTexte = (v?: string | null) => { if (!v) return ''; try { const a = JSON.parse(v); return Array.isArray(a) ? a.join('\n') : v; } catch { return v; } };
 
-export default function Documents({ domaine, commande, onCommandeOuverte }: { domaine: Dom; commande?: number | null; onCommandeOuverte?: () => void }) {
+export default function Documents({ domaine, commande, onCommandeOuverte, onACommander, typeDemarrage, onTypeDemarrage }: { domaine: Dom; commande?: number | null; onCommandeOuverte?: () => void; onACommander?: () => void; typeDemarrage?: string | null; onTypeDemarrage?: () => void }) {
   const t = useT();
   const { langue } = useLangue();
   const [type, setType] = useState(TYPES[domaine][domaine === 'V' ? 3 : 2]);
@@ -51,6 +51,7 @@ export default function Documents({ domaine, commande, onCommandeOuverte }: { do
   const [liste, recharger, err] = useCharge<Ligne[]>(() => appel('documents_liste', { domaine, type, recherche: rech, du, au }), [domaine, type, rech, du, au], []);
   const [ouvert, setOuvert] = useState<Doc | null>(null);
 
+  useEffect(() => { if (typeDemarrage && TYPES[domaine].includes(typeDemarrage)) { setType(typeDemarrage); onTypeDemarrage?.(); } }, [typeDemarrage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // depuis la fiche d'un fournisseur : commande neuve déjà rattachée à lui
     if (!commande || domaine !== 'A') return;
     setType('CA'); setOuvert({ domaine: 'A', type: 'CA', date: aujourdhui(), tiers_id: commande, depot_id: 1, remise_pct: 0, timbre_actif: 0, lignes: [] }); onCommandeOuverte?.();
@@ -73,7 +74,7 @@ export default function Documents({ domaine, commande, onCommandeOuverte }: { do
         <label>{t('date_au')} <input type="date" value={au} onChange={(e) => setAu(e.target.value)} style={{ width: 150 }} /></label>
         <div className="fin"><BarreExport rapport={rapListe} periode={du || au ? `${du || '…'} → ${au || '…'}` : undefined} /><button className="primaire" onClick={() => setOuvert(nouveau())}>+ {nomDoc(domaine, type, langue)}</button></div>
       </div>
-      {domaine === 'A' && <BandeauAchats />}
+      {domaine === 'A' && <BandeauAchats onACommander={onACommander} />}
       <div className="onglets" role="tablist">{TYPES[domaine].map((x) => <button key={x} role="tab" aria-selected={x === type} className={x === type ? 'actif' : ''} onClick={() => setType(x)}>{nomDoc(domaine, x, langue)}</button>)}</div>
       <Erreur texte={err} />
       <Table<Ligne> lignes={liste} onClick={(d) => ouvrir(d.id)} cols={[

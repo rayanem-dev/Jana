@@ -7,7 +7,7 @@ export const ACTIONS = {
   validation_responsable: ['responsable', 'moyenne'], responsable_refuse: ['responsable', 'haute'],
   ticket_annule: ['ventes', 'moyenne'], echange: ['ventes', 'moyenne'], vente_remise: ['ventes', 'moyenne'], doc_supprime: ['ventes', 'haute'], doc_devalide: ['ventes', 'haute'], doc_valide: ['ventes', 'basse'],
   article_prix: ['ventes', 'moyenne'], article_supprime: ['ventes', 'haute'], article_fusionne: ['ventes', 'moyenne'], article_cree: ['ventes', 'basse'], produit_inconnu_cree: ['ventes', 'basse'],
-  stock_ajuste: ['stock', 'moyenne'], stock_transfere: ['stock', 'basse'], perte_declaree: ['stock', 'moyenne'], inventaire_clos: ['stock', 'moyenne'],
+  stock_ajuste: ['stock', 'moyenne'], stock_transfere: ['stock', 'basse'], perte_declaree: ['stock', 'moyenne'], reappro_commandes: ['stock', 'basse'], inventaire_clos: ['stock', 'moyenne'],
   reglement: ['argent', 'basse'], reglement_supprime: ['argent', 'haute'], cheque_statut: ['argent', 'moyenne'], charge_ajoutee: ['argent', 'basse'], charge_supprimee: ['argent', 'haute'],
   coffre: ['argent', 'moyenne'], derogation: ['responsable', 'moyenne'], commande_soldee: ['stock', 'moyenne'], caisse_cloturee: ['argent', 'basse'], tiroir_ouvert: ['argent', 'moyenne'], ticket_reimprime: ['ventes', 'basse'],
   utilisateur: ['droits', 'haute'], droits_modifies: ['droits', 'haute'], profil_modifie: ['droits', 'haute'], profil_supprime: ['droits', 'haute'],

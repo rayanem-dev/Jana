@@ -64,6 +64,7 @@ export function auditerMethodes(db, api, journal) {
     stock_ajuster: { action: 'stock_ajuste', entite: 'article', id: (a) => a.article_id, detail: (a) => ({ depot: a.depot_id, qte_reelle: a.qte_reelle, note: a.note }) },
     stock_transferer: { action: 'stock_transfere', entite: 'article', id: (a) => a.article_id, detail: (a) => ({ de: a.depot_source, vers: a.depot_dest, qte: a.qte }) },
     stock_transferer_lot: { action: 'stock_transfere', entite: 'transfert', detail: (a, r) => ({ de: a.depot_source, vers: a.depot_dest, articles: r?.lignes?.length, lignes: (r?.lignes ?? []).map((l) => ({ code: l.code, qte: l.qte })) }) },
+    reappro_commander: { action: 'reappro_commandes', entite: 'commande', detail: (a, r) => ({ commandes: (r?.documents ?? []).map((d) => d.ref || d.id), articles: r?.articles }) },
     perte_declarer: { action: 'perte_declaree', entite: 'article', id: (a) => a.article_id, detail: (a, r) => ({ article: r?.article, qte: a.qte, type: a.type ?? 'casse', valeur: r?.valeur, note: a.note ?? null }) },
     charge_ajouter: { action: 'charge_ajoutee', entite: 'charge', detail: (a) => ({ designation: a.designation, montant: a.montant, type: a.type ?? 'autre' }) },
     acces_ecrire: { action: 'droits_modifies', entite: 'utilisateur', id: (a) => a.id, detail: (a) => ({ profil_id: a.profil_id ?? null, droits: a.droits, plafonds: a.plafonds, depots: a.depots }) },

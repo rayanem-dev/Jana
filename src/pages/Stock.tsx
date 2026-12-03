@@ -1,7 +1,6 @@
-import { AlertesStock } from './AchatsAlertes';
 import Inventaire from './Inventaire';
 import Transfert from './Transfert';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import BarreExport from '../BarreExport';
 import { appel } from '../api';
 import { useT } from '../i18n';
@@ -10,22 +9,20 @@ import { Champ, Erreur, Modal, Onglets, Table, fmt, msg, qfmt, useCharge, useDro
 
 type S = { id: number; code: string; designation_fr: string; unite: string; prix_achat: number; cmp: number; qte: number; valeur: number; alerte: boolean; seuil_alerte: number };
 type Mv = { id: number; date: string; qte: number; source: string; note: string; depot: string };
-type R = { id: number; code: string; designation_fr: string; qte: number; commandee: number; a_commander: number; fournisseur_id: number | null; fournisseur: string | null; prix: number; critique: boolean };
 type Serie = { id: number; serie: string; code: string; designation_fr: string; statut: string; client?: string; garantie_fin?: string; sous_garantie: boolean };
 
-export default function Stock() {
+export default function Stock({ onAllerAchats }: { onAllerAchats?: () => void } = {}) {
   const t = useT();
   const lots = useModule('lots'); const series = useModule('series');
   const [onglet, setOnglet] = useState('etat');
-  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'reappro', titre: t('reappro') }, { cle: 'alertes', titre: t('al_titre') }, { cle: 'inventaire', titre: t('inv_titre') }, { cle: 'transfert', titre: t('tr_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
+  const onglets = [{ cle: 'etat', titre: t('stock') }, { cle: 'inventaire', titre: t('inv_titre') }, { cle: 'transfert', titre: t('tr_titre') }, ...(series ? [{ cle: 'series', titre: t('numeros_serie') }] : [])];
   void lots;
   return (
     <>
       <div className="entete"><h1>{t('stock')}</h1></div>
       <Onglets liste={onglets} actif={onglet} onChange={setOnglet} />
+      <BandeauACommander onAller={onAllerAchats} />
       {onglet === 'etat' && <Etat />}
-      {onglet === 'reappro' && <Reappro />}
-      {onglet === 'alertes' && <AlertesStock />}
       {onglet === 'inventaire' && <Inventaire />}
       {onglet === 'transfert' && <Transfert />}
       {onglet === 'series' && <Series />}
@@ -110,32 +107,13 @@ function Etat() {
 }
 
 /** Articles sous leur seuil, quantité proposée, fournisseur principal : les commandes sont créées par fournisseur. */
-function Reappro() {
+/** Rappel dans le Stock : les articles sous le seuil se commandent dans Achats → À commander (écran unique). */
+function BandeauACommander({ onAller }: { onAller?: () => void }) {
   const t = useT();
-  const [liste, recharger, err] = useCharge<R[]>(() => appel('reappro_liste'), [], []);
-  const [qtes, setQtes] = useState<Record<number, number>>({});
-  const [e, setE] = useState('');
-  const [ok, setOk] = useState('');
-  const q = (r: R) => qtes[r.id] ?? r.a_commander;
-  const commander = async () => {
-    try {
-      const docs = await appel<{ ref: string }[]>('reappro_generer', { lignes: liste.map((r) => ({ article_id: r.id, qte: q(r), fournisseur_id: r.fournisseur_id, prix: r.prix })) });
-      setE(''); setOk(docs.map((d) => d.ref).join(', ')); recharger();
-    } catch (x) { setE(msg(x)); setOk(''); }
-  };
-  return (
-    <>
-      <Erreur texte={err || e} />
-      {ok && <div className="etiquette ok" style={{ marginBottom: 8 }}>✓ {ok}</div>}
-      <Table<R> lignes={liste} cols={[
-        { titre: t('code'), rendu: (r) => r.code }, { titre: t('designation'), rendu: (r) => <span className={r.critique ? 'neg' : ''}>{r.designation_fr}</span> },
-        { titre: t('qte_stock'), num: true, rendu: (r) => qfmt(r.qte) }, { titre: t('commandee'), num: true, rendu: (r) => (r.commandee ? qfmt(r.commandee) : '') },
-        { titre: t('fournisseur'), rendu: (r) => r.fournisseur ?? '—' },
-        { titre: t('a_commander'), num: true, rendu: (r) => <input type="number" step="any" style={{ width: 90, textAlign: 'end' }} value={q(r)} onChange={(ev) => setQtes({ ...qtes, [r.id]: Number(ev.target.value) })} aria-label={t('a_commander')} /> },
-      ]} />
-      <div className="pied" style={{ marginTop: 10 }}><button className="primaire gros" disabled={!liste.length} onClick={commander}>{t('commander')}</button></div>
-    </>
-  );
+  const [n, setN] = useState(0);
+  useEffect(() => { appel<{ resume: { a_commander: number; sans_fournisseur: number } }>('reappro_instance').then((r) => setN(r.resume.a_commander + r.resume.sans_fournisseur)).catch(() => undefined); }, []);
+  if (!n || !onAller) return null;
+  return <div className="bandeau info bandeau-achats" role="status"><span>📦 {n} {t('ac_stock_banniere')} <button className="primaire" onClick={onAller}>{t('ac_ouvrir_achats')}</button></span></div>;
 }
 
 function Series() {

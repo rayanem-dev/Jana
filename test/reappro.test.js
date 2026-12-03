@@ -113,3 +113,32 @@ test('étiquette déchirée : le produit inconnu ressemble à un article existan
   assert.throws(() => api.article_fusionner({ source_id: lait.id, cible_id: lait.id }, admin), /autre article/);
   assert.throws(() => api.article_fusionner({ source_id: lait.id, cible_id: p.id }, admin), /introuvable/, 'on ne fusionne que des produits provisoires');
 });
+
+test('À commander : quantités proposées, fournisseur par ligne, erreur qui nomme l\'article, brouillons par fournisseur, fournisseur retenu', () => {
+  const { api, admin, art, f1, f2, recevoir } = prepare();
+  const a = art('A1', 10); const b = art('B1', 10); const s = art('S1', 10);     // S1 : jamais acheté, aucune fiche fournisseur
+  recevoir(f1, a, 60, jour(5)); recevoir(f2, b, 25, jour(10));
+  for (const x of [a, b, s]) api.stock_ajuster({ article_id: x.id, depot_id: 1, qte_reelle: 4 }, admin);
+  const i = api.reappro_instance({}, admin);
+  const A = i.articles.find((x) => x.code === 'A1'); const S = i.articles.find((x) => x.code === 'S1');
+  assert.deepEqual([A.fournisseur_id, A.qte_proposee, A.prix, A.derniere_qte, A.brouillon], [f1.id, 60, 50, 60, false], 'proposé : la dernière quantité commandée à son fournisseur habituel');
+  assert.deepEqual([S.etat, S.fournisseur_id, S.qte_proposee], ['sans_fournisseur', null, 16], 'sans historique : ce qu\'il faut pour atteindre le stock cible (2 × seuil − stock)');
+  // refus nommant l'article, rien n'est créé
+  assert.throws(() => api.reappro_commander({ lignes: [{ article_id: A.id, qte: 60, fournisseur_id: f1.id }, { article_id: S.id, qte: 16 }] }, admin), /Choisissez un fournisseur pour : Produit S1/);
+  assert.throws(() => api.reappro_commander({ lignes: [] }, admin), /Rien à commander/);
+  assert.throws(() => api.reappro_commander({ lignes: [{ article_id: A.id, qte: 5, fournisseur_id: 99999 }] }, admin), /invalide/);
+  assert.equal(api.documents_liste({ domaine: 'A', type: 'CA' }, admin).length, 0);
+  // création : un brouillon par fournisseur ; S1 est confié à F2 pour cette fois
+  const r = api.reappro_commander({ lignes: [{ article_id: A.id, qte: 60, fournisseur_id: f1.id }, { article_id: b.id, qte: 30, fournisseur_id: f1.id }, { article_id: S.id, qte: 16, fournisseur_id: f2.id, prix: 45 }] }, admin);
+  assert.equal(r.documents.length, 2); assert.equal(r.articles, 3);
+  const docs = api.documents_liste({ domaine: 'A', type: 'CA' }, admin);
+  assert.equal(docs.length, 2);
+  const chezF1 = api.documents_lire({ id: r.documents.find((d) => d.fournisseur === 'Grossiste A').id }, admin);
+  assert.deepEqual(chezF1.lignes.map((l) => [l.article_id, l.qte]).sort(), [[a.id, 60], [b.id, 30]].sort(), 'B1 habituellement chez F2 a été commandé chez F1 : choix de l\'acheteur respecté pour cette commande');
+  assert.equal(chezF1.statut, 'brouillon');
+  assert.equal(api.reappro_instance({}, admin).articles.find((x) => x.code === 'A1').brouillon, true, 'le brouillon est signalé');
+  // le fournisseur retenu pour un article qui n'en avait pas ; les autres gardent leur fournisseur habituel
+  assert.equal(api.article_details({ id: s.id }, admin).fournisseurs[0].tiers_id, f2.id);
+  assert.equal(api.reappro_instance({}, admin).articles.find((x) => x.code === 'B1').fournisseur, 'Grossiste A', 'après la commande, l\'historique (brouillon compris) dit F1 pour B1');
+  assert.throws(() => api.reappro_commander({ lignes: [{ article_id: A.id, qte: 5, fournisseur_id: f1.id }] }, api.login({ login: 'admin', mdp: 'admin' }) && { role: 'caissier' }), /Accès refusé|Non connecté/);
+});

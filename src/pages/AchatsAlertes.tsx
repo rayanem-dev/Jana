@@ -117,7 +117,7 @@ export function Provisoires({ onClose }: { onClose: () => void }) {
 }
 
 /** Bandeau de la page Achats : alertes à traiter et produits à compléter. */
-export function BandeauAchats() {
+export function BandeauAchats({ onACommander }: { onACommander?: () => void } = {}) {
   const t = useT();
   const [r, setR] = useState<Resume | null>(null);
   const [ouvert, setOuvert] = useState<'alertes' | 'prov' | null>(null);
@@ -127,7 +127,7 @@ export function BandeauAchats() {
   return (
     <>
       <div className="bandeau info bandeau-achats" role="status">
-        {r.a_commander + r.sans_fournisseur > 0 && <span>📦 {r.a_commander + r.sans_fournisseur} {t('al_bandeau')}{r.sans_fournisseur ? ` (${r.sans_fournisseur} ${t('al_sans_fourn_court')})` : ''} <button onClick={() => setOuvert('alertes')}>{t('al_voir')}</button></span>}
+        {r.a_commander + r.sans_fournisseur > 0 && <span>📦 {r.a_commander + r.sans_fournisseur} {t('al_bandeau')}{r.sans_fournisseur ? ` (${r.sans_fournisseur} ${t('al_sans_fourn_court')})` : ''} <button onClick={() => (onACommander ? onACommander() : setOuvert('alertes'))}>{t('al_voir')}</button></span>}
         {r.provisoires > 0 && <span>🆕 {r.provisoires} {t('pv_bandeau')} <button className="primaire" onClick={() => setOuvert('prov')}>{t('pv_completer')}</button></span>}
       </div>
       {ouvert === 'alertes' && <Modal large titre={t('al_titre')} onClose={() => { setOuvert(null); charger(); }}><AlertesStock /></Modal>}

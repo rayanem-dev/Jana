@@ -6,6 +6,7 @@ import { Ctx, useT, type Langue } from './i18n';
 import Accueil from './pages/Accueil';
 import Articles from './pages/Articles';
 import Caisse from './pages/Caisse';
+import Achats from './pages/Achats';
 import Documents from './pages/Documents';
 import Parametres from './pages/Parametres';
 import Rapports from './pages/Rapports';
@@ -180,6 +181,7 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
     const premier = user.role === 'caissier' && menu.some((m) => m.page === 'caisse') ? 'caisse' : (menu[0]?.page ?? 'parametres');
     setPage(menu.some((m) => m.page === 'accueil') ? 'accueil' : premier);
   }, [acces, modules, choisi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [achatsOnglet, setAchatsOnglet] = useState<'documents' | 'acommander' | null>(null);   // « À commander » ouvert depuis le Stock
   const [cmdFourn, setCmdFourn] = useState<number | null>(null);   // « Nouvelle commande » lancée depuis un fournisseur
   return (
     <AppCtx.Provider value={{ modules, droits, user: { nom: user.nom, login: user.login, role: user.role } }}>
@@ -196,12 +198,12 @@ function Coque({ user, onSortie, theme, setTheme }: { user: User; onSortie: () =
           {page === 'accueil' && <Accueil />}
           {page === 'caisse' && <Caisse role={user.role} />}
           {page === 'ventes' && <Documents domaine="V" />}
-          {page === 'achats' && <Documents domaine="A" commande={cmdFourn} onCommandeOuverte={() => setCmdFourn(null)} />}
+          {page === 'achats' && <Achats commande={cmdFourn} onCommandeOuverte={() => setCmdFourn(null)} ongletDepart={achatsOnglet} onOngletDepart={() => setAchatsOnglet(null)} />}
           {page === 'clients' && <Tiers genre="C" />}
           {page === 'fournisseurs' && <Tiers genre="F" onCommander={(id) => { setCmdFourn(id); setPage('achats'); }} />}
           {page === 'autres' && <Tiers genre="X" />}
           {page === 'articles' && <Articles />}
-          {page === 'stock' && <Stock />}
+          {page === 'stock' && <Stock onAllerAchats={() => { setAchatsOnglet('acommander'); setPage('achats'); }} />}
           {page === 'tresorerie' && <Tresorerie />}
           {page === 'rapports' && <Rapports />}
           {page === 'parametres' && <Parametres theme={theme} setTheme={setTheme} role={user.role} onModules={chargerModules} />}
