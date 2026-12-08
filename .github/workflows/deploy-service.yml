@@ -9,7 +9,7 @@ name: Déployer le service Jana (jana.jawladev.com)
 on:
   push:
     branches: [main]
-    paths: ['service/**', 'core/licence.js', '.github/workflows/deploy-service.yml']
+    paths: ['service/**', 'core/licence.js', 'docs/CHANGELOG.md', 'package.json', 'outils/nouveautes.mjs', '.github/workflows/deploy-service.yml']
   workflow_dispatch:
 
 jobs:
@@ -22,6 +22,10 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq php-cli php-sqlite3 php-mbstring > /dev/null
           node -e "import('./core/licence.js').then(m=>console.log(JSON.stringify(m.genererCles().secrete)))" > /tmp/k.json
           LICENCE_CLE_SECRETE="$(node -e "console.log(JSON.parse(require('fs').readFileSync('/tmp/k.json','utf8')))")" php service/tests/run.php
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Générer version.json et nouveautes.json (depuis package.json et docs/CHANGELOG.md)
+        run: node outils/nouveautes.mjs
       - name: Écrire config.php (jamais versionné)
         env:
           DB_HOST: ${{ secrets.DB_HOST }}

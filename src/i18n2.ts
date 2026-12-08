@@ -122,8 +122,8 @@ export const D2: Record<string, E> = {
   lic_pas_protegee: t('Cette version n\'est pas encore protégée par une clé de licence : aucune activation n\'est demandée.', 'هذه النسخة غير محمية بعد بمفتاح ترخيص: لا يُطلب أي تفعيل.'),
   lic_note: t('Jana vérifie la licence en ligne une fois par jour. Seuls l\'identifiant de licence, l\'identifiant du PC, la version et le nombre de postes sont transmis : aucune donnée commerciale.', 'يتحقق جنى من الترخيص عبر الإنترنت مرة في اليوم. لا يُرسل سوى معرّف الترخيص ومعرّف الجهاز والإصدار وعدد الأجهزة: لا أي بيانات تجارية.'),
   lic_lecture_seule: t('Lecture seule', 'قراءة فقط'),
-  essai_reset: t('remise à zéro dans', 'إعادة التهيئة بعد'), essai_avert: t('rien n\'est conservé : terminez votre essai', 'لا يُحتفظ بأي شيء: أنهِ تجربتك'),
-  essai_acces: t('Version d\'essai — identifiant : demo · mot de passe : demo', 'نسخة تجريبية — المستخدم: demo · كلمة المرور: demo'),
+  essai_reset: t('remise à zéro dans', 'إعادة التهيئة بعد'), essai_avert: t('rien n\'est conservé : terminez votre évaluation', 'لا يُحتفظ بأي شيء: أنهِ تقييمك'), essai_label: t('ÉVALUATION GRATUITE', 'تقييم مجاني'),
+  essai_acces: t('Évaluation gratuite — identifiant : demo · mot de passe : demo', 'تقييم مجاني — المستخدم: demo · كلمة المرور: demo'),
   // Vente hors ligne
   hl_titre: t('Mode hors ligne : serveur injoignable, la caisse continue', 'وضع بدون اتصال: الخادم غير متاح، الصندوق يواصل العمل'), hl_en_attente: t('vente(s) en attente d\'envoi', 'عملية بيع في انتظار الإرسال'),
   hl_retour: t('Le serveur est de nouveau joignable.', 'الخادم متاح من جديد.'), hl_reconnecter: t('Se reconnecter et envoyer', 'إعادة الاتصال والإرسال'),

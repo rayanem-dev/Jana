@@ -259,3 +259,10 @@ Demande 2 du 27/11 : l'ancien écran Stock → Réapprovisionnement était confu
 - **Reste du lot 2** : vraie page « centre de rapports » (recherche, favoris) ; inventaire valorisé ; filtres vendeur et dépôt dans les écrans de rapports.
 
 **Pause demandée par le propriétaire le 02/12/2026 (03h55)** : il continue ailleurs. Tout ce qui précède (jusqu'à la version 0.9.3) est testé, commité et poussé sur `main` — rien en attente. Prochaine étape prévue à la reprise : Trésorerie (`Tresorerie.tsx`, pas encore regardé), puis le reste du « Reste à faire » ci-dessus, sauf autre priorité donnée par le propriétaire.
+
+## Kit commercial et vitrine (07/12/2026, version 0.9.10) — non poussé, en attente du feu vert du propriétaire
+- Tout est dans `kit/` : `captures/` (parcours simulé fr/ar sur la base fictive, JPG), `vitrine/` (22 captures `jana-<écran>-<fr|ar>.jpg` + `fiche.md` fr/en/ar), `manuel/` (PDF fr, ar), `presentation/` (PPTX fr, ar), `emails/` (3 e-mails × fr/ar, HTML), `flyer/` (A5 recto fr / verso ar, QR), `depliant/` (A4 deux plis).
+- Régénérer : `sh kit/outils/lancer-captures.sh fr` puis `ar`, `python3 kit/outils/convertir.py`, `python3 kit/outils/construire.py tout`. Contenu : `kit/outils/contenu.py`. `kit/captures/brut-*` est ignoré par git.
+- Décisions du propriétaire : tarifs sur demande ; installateur non public (évaluation gratuite demandée à jana@jawladev.com) ; nom « Jana / جنى », couleur #1f8a7d ; jamais de téléphone ni WhatsApp.
+- `service/public/nouveautes.json` (généré depuis `docs/CHANGELOG.md` par `node outils/nouveautes.mjs`) et `icon-512.png`, avec CORS `https://jawladev.com`. À chaque version : lignes « Vitrine (fr/en/ar) » dans le CHANGELOG, régénérer le JSON.
+- Limite connue : la capture « Sauvegarde » (28) montre un accès refusé en mode évaluation ; elle n'est utilisée nulle part.

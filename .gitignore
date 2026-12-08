@@ -9,3 +9,4 @@ build-obf/
 service/config.php
 service/stockage/*
 !service/stockage/.htaccess
+kit/captures/brut-*/
