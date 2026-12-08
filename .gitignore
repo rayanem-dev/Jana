@@ -10,3 +10,4 @@ service/config.php
 service/stockage/*
 !service/stockage/.htaccess
 kit/captures/brut-*/
+__pycache__/
