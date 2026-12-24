@@ -4,6 +4,12 @@ Historique des versions publiées de Jana, en langage clair (pas les messages de
 
 **À tenir à jour** : ajouter une entrée à chaque incrément de version (`package.json`), dans le même commit, avec ses trois lignes **Vitrine (fr / en / ar)**, puis lancer `node outils/nouveautes.mjs` (le test `npm test` vérifie que le fichier publié est à jour).
 
+## 0.9.11 — 24/12/2026
+- Nouveau module « Application web » (Paramètres → Modules, désactivé d'office) : une page pour téléphone et tablette servie par le PC principal sur le Wi-Fi du magasin (adresse affichée dans Paramètres → Réseau, suffixe `/m`). Le gérant y voit son tableau de bord et ses alertes, l'employé sa session de caisse, le gestionnaire de stock les articles à commander, les ruptures et l'inventaire par scan (caméra ou lecteur) ; tous ont le lecteur de prix. Aucune place de poste consommée, liste de méthodes autorisées, droits du profil appliqués, limite d'essais de connexion.
+- **Vitrine (fr)** : Nouvelle application web : le gérant suit son magasin depuis son téléphone, l'employé sa caisse, le magasinier son stock, et tous lisent les prix.
+- **Vitrine (en)** : New web app: the manager follows the store from a phone, employees see their till, the stock keeper sees the stock, and everyone can look up prices.
+- **Vitrine (ar)** : تطبيق ويب جديد: يتابع المدير متجره من هاتفه، والموظف صندوقه، وأمين المخزن مخزونه، ويطّلع الجميع على الأسعار.
+
 ## 0.9.10 — 07/12/2026
 - Démonstration : le vocabulaire devient « évaluation gratuite » (bandeau, écran de connexion) au lieu de « essai ». Ajout du kit commercial (démonstration simulée, manuel, présentation, e-mails, flyer, dépliant, captures et fiche de contenu pour la vitrine) dans `kit/`.
 - **Vitrine (fr)** : L'évaluation gratuite s'ouvre en un clic avec le compte demo, sur un magasin fictif : aucune donnée réelle n'est utilisée.

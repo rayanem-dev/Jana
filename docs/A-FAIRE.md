@@ -266,3 +266,9 @@ Demande 2 du 27/11 : l'ancien écran Stock → Réapprovisionnement était confu
 - Décisions du propriétaire : tarifs sur demande ; installateur non public (évaluation gratuite demandée à jana@jawladev.com) ; nom « Jana / جنى », couleur #1f8a7d ; jamais de téléphone ni WhatsApp.
 - `service/public/nouveautes.json` (généré depuis `docs/CHANGELOG.md` par `node outils/nouveautes.mjs`) et `icon-512.png`, avec CORS `https://jawladev.com`. À chaque version : lignes « Vitrine (fr/en/ar) » dans le CHANGELOG, régénérer le JSON.
 - Limite connue : la capture « Sauvegarde » (28) montre un accès refusé en mode évaluation ; elle n'est utilisée nulle part.
+
+## Application web, mode local (24/12/2026, version 0.9.11)
+- Module « Application web » (`appweb`) : **désactivé d'office** (« tout » ne l'inclut pas), à cocher dans Paramètres → Modules. Page `public/m.html` (une seule page, sans dépendance, fr/ar, clair/sombre) servie par `server/serveur.js` à `/m`, API restreinte `/m-api/<méthode>` (liste blanche `METHODES_APPWEB`, droits du profil appliqués par `api._exposer`, sessions web séparées : aucune place de poste consommée, limite d'essais partagée avec la connexion normale).
+- Écrans selon le profil (`mon_acces`) : Prix (tous, caméra ou lecteur), Ma session (`pos_session`), Tableau (`analyse_tableau`, droit voir_ca), Stock (à commander, ruptures, inventaire par scan, clôture). Adresse affichée dans Paramètres → Réseau (`…/m`). Tests : `test/appweb.test.js`.
+- **Prochaine étape : passerelle web** (accès hors du magasin sans adresse publique) : le PC principal pousse vers `jana.jawladev.com` un résumé du tableau de bord (mode « copie »), à décider : durée de conservation, compte du gérant côté service. À voir ensuite : alertes au gérant, rapport du soir, QR de connexion, mode borne.
+- Non testé : caméra (BarcodeDetector) sur un vrai téléphone, HTTPS avec certificat auto-signé sur mobile (avertissement à accepter une fois ; la caméra exige HTTPS).

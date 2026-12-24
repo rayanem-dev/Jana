@@ -193,6 +193,8 @@ export function creerApi(db) {
     _lic: { places: 999, bloquee: false, message: '' },   // renseigné par l'application selon la licence signée
     licence_etat: (_a, user) => { autoriser(user, 'accueil'); const { places, bloquee, message, etat, jours_restants, expire, client, essai } = api._lic; return { places, bloquee, message, etat: etat || 'non_protegee', jours_restants, expire, client, essai: !!essai }; },
     _param: (cle) => params()[cle],
+    /** Module activé ? (« appweb » n'est jamais actif d'office : à cocher dans Paramètres → Modules.) */
+    _module_actif: (nom) => { const m = params().modules; return m === '*' || !m ? nom !== 'appweb' : m.split(',').map((x) => x.trim()).includes(nom); },
     _param_ecrire: (cle, valeur) => run('INSERT INTO parametres (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', cle, String(valeur)),
     // ---------- Session ----------
     login({ login, mdp }) {

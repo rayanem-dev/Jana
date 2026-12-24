@@ -13,6 +13,8 @@ export default function ReseauPostes() {
   const bureau = estBureau();
   const [etat, setEtat] = useState<Reseau>({ actif: false, port: 0, urls: [] });
   const [l, setL] = useState<Liste | null>(null);
+  const [appweb, setAppweb] = useState(false);
+  useEffect(() => { appel<{ actifs: string[] }>('modules_lire').then((m) => setAppweb(m.actifs.includes('appweb'))).catch(() => setAppweb(false)); }, []);
   const [j, setJ] = useState<J[]>([]);
   const [inst, setInst] = useState<{ version: string } | null>(null);
   const [e, setE] = useState('');
@@ -67,6 +69,7 @@ export default function ReseauPostes() {
             <Case label={t('rs_navigateur')} valeur={l.navigateur} onChange={(v) => reglage({ navigateur: v })} />
             <Case label={t('rs_verificateur')} valeur={l.verificateur} onChange={(v) => reglage({ verificateur: v })} />
             {l.verificateur && etat.urls[0] && <p className="doux">{t('rs_verificateur_url')} : <code dir="ltr">{etat.urls[0]}/prix</code></p>}
+            {appweb && etat.urls[0] && <p className="doux">{t('rs_appweb_url')} : <code dir="ltr">{etat.urls[0]}/m</code></p>}
           </div>
           <p className="doux">{t('rs_wifi')}</p>
         </>

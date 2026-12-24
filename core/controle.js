@@ -7,7 +7,9 @@ const plusJours = (date, n) => { const d = new Date(`${date}T00:00:00Z`); d.setU
 const ecartJours = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
 export const DROITS = ['marges', 'modif_prix', 'annuler_ticket', 'supprimer_doc', 'remise_haute', 'prix_bas', 'modifier_clotures', 'reception_excedent', 'reception_hors_commande', 'prix_achat_ecart', 'facture_ecart', 'antidater', 'voir_prix_achat', 'voir_ca', 'voir_finances'];
-export const MODULES = ['ventes', 'achats', 'caisse', 'stock', 'tresorerie', 'fidelite', 'promotions', 'balance', 'echeancier', 'marges', 'lots', 'series', 'kits', 'import', 'compta', 'etiquettes', 'reseau'];
+export const MODULES = ['ventes', 'achats', 'caisse', 'stock', 'tresorerie', 'fidelite', 'promotions', 'balance', 'echeancier', 'marges', 'lots', 'series', 'kits', 'import', 'compta', 'etiquettes', 'reseau', 'appweb'];
+/** Modules qui ne sont pas actifs d'office (« tout » ne les inclut pas) : exposition sur le réseau, à activer volontairement. */
+export const MODULES_OPTIONNELS = ['appweb'];
 
 export function creerControle(db, api, o) {
   const { autoriser, params, q, un, run, num, erreur, aujourdhui, ext } = o;
@@ -182,7 +184,7 @@ export function creerControle(db, api, o) {
     modules_lire(_a, user) {
       autoriser(user, 'accueil');
       const p = params();
-      const actifs = p.modules === '*' || !p.modules ? [...MODULES] : p.modules.split(',').map((x) => x.trim()).filter((x) => MODULES.includes(x));
+      const actifs = p.modules === '*' || !p.modules ? MODULES.filter((m) => !MODULES_OPTIONNELS.includes(m)) : p.modules.split(',').map((x) => x.trim()).filter((x) => MODULES.includes(x));
       return { actifs, tous: MODULES };
     },
     modules_ecrire({ modules }, user) {

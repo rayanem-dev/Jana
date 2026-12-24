@@ -1,6 +1,19 @@
 {
   "versions": [
     {
+      "version": "0.9.11",
+      "date": "2026-12-24",
+      "fr": [
+        "Nouvelle application web : le gérant suit son magasin depuis son téléphone, l'employé sa caisse, le magasinier son stock, et tous lisent les prix."
+      ],
+      "en": [
+        "New web app: the manager follows the store from a phone, employees see their till, the stock keeper sees the stock, and everyone can look up prices."
+      ],
+      "ar": [
+        "تطبيق ويب جديد: يتابع المدير متجره من هاتفه، والموظف صندوقه، وأمين المخزن مخزونه، ويطّلع الجميع على الأسعار."
+      ]
+    },
+    {
       "version": "0.9.10",
       "date": "2026-12-07",
       "fr": [

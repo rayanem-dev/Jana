@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f8a7d">
+<title>Jana · جنى</title>
+<style>
+  :root { --c: #1f8a7d; --nuit: #10203a; --fond: #f2f5f8; --carte: #fff; --txt: #1d2530; --doux: #5b6675; --bord: #d8dee6; --rouge: #be4c65; --ok: #1d7a4d; }
+  @media (prefers-color-scheme: dark) { :root { --fond: #0c1626; --carte: #16243a; --txt: #e8eef6; --doux: #9aa8ba; --bord: #29384f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', system-ui, Tahoma, sans-serif; background: var(--fond); color: var(--txt); }
+  header { background: var(--nuit); color: #fff; padding: 10px 14px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 5; }
+  header b { font-size: 18px; flex: 1; }
+  header button { background: transparent; border: 1px solid #ffffff55; color: #fff; border-radius: 8px; padding: 5px 10px; font-size: 14px; }
+  nav { display: flex; gap: 6px; padding: 10px 12px 0; overflow-x: auto; }
+  nav button { flex: 1; white-space: nowrap; border: 1px solid var(--bord); background: var(--carte); color: var(--txt); border-radius: 10px; padding: 10px 14px; font-size: 15px; }
+  nav button.on { background: var(--c); border-color: var(--c); color: #fff; font-weight: 600; }
+  main { padding: 12px; max-width: 720px; margin: 0 auto; }
+  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi small { display: block; color: var(--doux); font-size: 13px; }
+  .kpi b { font-size: 22px; }
+  .kpi i { font-style: normal; font-size: 13px; }
+  .haut { color: var(--ok); } .bas { color: var(--rouge); }
+  h2 { font-size: 16px; margin: 14px 2px 8px; }
+  input, select { width: 100%; font-size: 17px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--bord); background: var(--carte); color: var(--txt); }
+  .btn { width: 100%; background: var(--c); color: #fff; border: 0; border-radius: 10px; padding: 12px; font-size: 16px; font-weight: 600; margin-top: 8px; }
+  .btn.sec { background: transparent; color: var(--c); border: 1px solid var(--c); }
+  .ligne { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--bord); align-items: baseline; }
+  .ligne:last-child { border-bottom: 0; }
+  .ligne small { color: var(--doux); display: block; }
+  .err { background: #be4c6522; color: var(--rouge); border-radius: 10px; padding: 10px; margin: 8px 0; }
+  .ok { background: #1d7a4d22; color: var(--ok); border-radius: 10px; padding: 10px; margin: 8px 0; }
+  .prix { font-size: 46px; font-weight: 800; color: var(--c); margin: 6px 0; }
+  .vide { color: var(--doux); text-align: center; padding: 18px 0; }
+  video { width: 100%; border-radius: 12px; background: #000; max-height: 260px; }
+  #connexion { max-width: 380px; margin: 40px auto; padding: 0 16px; text-align: center; }
+  #connexion h1 { color: var(--c); } #connexion input { margin: 6px 0; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const L = {
+  fr: { ident: 'Identifiant', mdp: 'Mot de passe', entrer: 'Se connecter', sortir: 'Quitter', prix: 'Prix', session: 'Ma session', tableau: 'Tableau', stock: 'Stock',
+    scanner: 'Scannez ou saisissez un code', chercher: 'Chercher', camera: 'Caméra', inconnu: 'Produit inconnu', pts: 'points de fidélité',
+    caisse_ouverte: 'Caisse ouverte', caisse_fermee: 'Aucune caisse ouverte : ouvrez-la sur le poste de caisse.', tickets: 'Tickets', ca: 'Ventes TTC', annul: 'Annulations', att: 'Espèces attendues', modes: 'Encaissements par mode',
+    ca_j: 'Chiffre d\'affaires', panier: 'Panier moyen', marge: 'Marge', tick: 'Tickets', aujourdhui: 'Aujourd\'hui', semaine: '7 derniers jours', periode: 'Ce mois', creances: 'Créances clients', dettes: 'Dettes fournisseurs', treso: 'Trésorerie', alertes: 'Alertes', ruptures: 'Ruptures', stock_bas: 'Stock bas', ecarts: 'Écarts de caisse', retard: 'Commandes en retard', cheques: 'Chèques échus', controle: 'Connexions refusées (24 h)',
+    acommander: 'À commander', rupt: 'Ruptures et seuils', inventaire: 'Inventaire', aucun: 'Rien à signaler', ouvrir_inv: 'Ouvrir un inventaire', cloturer: 'Clôturer', qte: 'Quantité', compter: 'Compter', comptes: 'Comptés', theo: 'théorique', cloture_ok: 'Inventaire clôturé : les écarts sont enregistrés.', conf_clot: 'Clôturer l\'inventaire ? Les écarts corrigeront le stock.', nonsup: 'Caméra non prise en charge : saisissez ou utilisez un lecteur.', seuil: 'seuil', non_comptes: 'Mettre à zéro les articles non comptés', erreur_res: 'Erreur de connexion au magasin' },
+  ar: { ident: 'اسم المستخدم', mdp: 'كلمة السر', entrer: 'دخول', sortir: 'خروج', prix: 'السعر', session: 'جلستي', tableau: 'لوحة القيادة', stock: 'المخزون',
+    scanner: 'امسح أو اكتب الرمز', chercher: 'بحث', camera: 'الكاميرا', inconnu: 'منتج غير معروف', pts: 'نقطة ولاء',
+    caisse_ouverte: 'الصندوق مفتوح', caisse_fermee: 'لا يوجد صندوق مفتوح: افتحه على جهاز الصندوق.', tickets: 'التذاكر', ca: 'المبيعات بالرسوم', annul: 'الإلغاءات', att: 'النقد المنتظر', modes: 'القبض حسب الطريقة',
+    ca_j: 'رقم الأعمال', panier: 'متوسط السلة', marge: 'الهامش', tick: 'التذاكر', aujourdhui: 'اليوم', semaine: 'آخر 7 أيام', periode: 'هذا الشهر', creances: 'ديون الزبائن', dettes: 'ديون الموردين', treso: 'الخزينة', alertes: 'تنبيهات', ruptures: 'نفاد المخزون', stock_bas: 'مخزون منخفض', ecarts: 'فوارق الصندوق', retard: 'طلبيات متأخرة', cheques: 'شيكات مستحقة', controle: 'محاولات دخول مرفوضة (24 س)',
+    acommander: 'للطلب', rupt: 'النفاد والحدود', inventaire: 'الجرد', aucun: 'لا شيء يستحق التنبيه', ouvrir_inv: 'فتح جرد', cloturer: 'إغلاق', qte: 'الكمية', compter: 'عدّ', comptes: 'المعدود', theo: 'نظري', cloture_ok: 'أُغلق الجرد: سُجّلت الفوارق.', conf_clot: 'إغلاق الجرد؟ ستصحّح الفوارق المخزون.', nonsup: 'الكاميرا غير مدعومة: اكتب الرمز أو استعمل قارئًا.', seuil: 'الحد', non_comptes: 'تصفير المنتجات غير المعدودة', erreur_res: 'خطأ في الاتصال بالمتجر' },
+};
+const garde = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+let lang = garde('jana_m_lang') || ((navigator.language || '').startsWith('ar') ? 'ar' : 'fr');
+const T = (k) => L[lang][k] ?? k;
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (k) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[k]));
+const fmt = (n) => Number(n || 0).toLocaleString(lang === 'ar' ? 'ar-DZ' : 'fr-DZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nom = (o) => (lang === 'ar' && o.designation_ar) ? o.designation_ar : (o.designation_fr || o.nom || '');
+let jeton = garde('jana_m_jeton') || ''; let moi = null; let acces = null; let onglet = ''; let flux = null; let minuteur = null; let erreur = ''; let info = '';
+let sousOnglet = 'acommander'; let inv = null;
+const app = document.getElementById('app');
+
+async function appel(m, a = {}) {
+  const r = await fetch(`/m-api/${m}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jeton}` }, body: JSON.stringify(a) });
+  const d = await r.json().catch(() => ({ erreur: T('erreur_res') }));
+  if (r.status === 401) { jeton = ''; garde('jana_m_jeton', ''); moi = null; }
+  if (d.erreur) throw new Error(d.erreur);
+  return d;
+}
+const dirLang = () => { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; };
+
+function onglets() {
+  const m = acces.modules || {}; const d = acces.droits || {}; const admin = acces.admin;
+  const l = [['prix', 'prix']];
+  if (admin || (m.caisse && m.caisse !== 'aucun')) l.push(['session', 'session']);
+  if (admin || (m.tableau && m.tableau !== 'aucun' && d.voir_ca)) l.push(['tableau', 'tableau']);
+  if (admin || (m.stock && m.stock !== 'aucun')) l.push(['stock', 'stock']);
+  return l;
+}
+
+function rendre() {
+  dirLang();
+  if (!moi) {
+    app.innerHTML = `<div id="connexion"><h1>Jana · جنى</h1>${erreur ? `<div class="err">${esc(erreur)}</div>` : ''}
+      <input id="u" placeholder="${esc(T('ident'))}" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="${esc(T('mdp'))}" autocomplete="current-password">
+      <button class="btn" id="go">${esc(T('entrer'))}</button><button class="btn sec" id="lg">${lang === 'ar' ? 'Français' : 'العربية'}</button></div>`;
+    document.getElementById('go').onclick = connecter; document.getElementById('p').onkeydown = (e) => { if (e.key === 'Enter') connecter(); };
+    document.getElementById('lg').onclick = () => { lang = lang === 'ar' ? 'fr' : 'ar'; garde('jana_m_lang', lang); rendre(); };
+    return;
+  }
+  const ong = onglets(); if (!ong.find((o) => o[0] === onglet)) onglet = ong[0][0];
+  app.innerHTML = `<header><b>Jana · جنى</b><span>${esc(moi.nom || moi.login)}</span><button id="lg">${lang === 'ar' ? 'FR' : 'ع'}</button><button id="out">${esc(T('sortir'))}</button></header>
+    <nav>${ong.map(([k, t]) => `<button data-o="${k}" class="${k === onglet ? 'on' : ''}">${esc(T(t))}</button>`).join('')}</nav><main id="v"></main>`;
+  document.getElementById('lg').onclick = () => { lang = lang === 'ar' ? 'fr' : 'ar'; garde('jana_m_lang', lang); arreterCamera(); rendre(); };
+  document.getElementById('out').onclick = async () => { try { await appel('logout'); } catch { /* ignoré */ } jeton = ''; garde('jana_m_jeton', ''); moi = null; arreterCamera(); rendre(); };
+  app.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { arreterCamera(); onglet = b.dataset.o; erreur = ''; info = ''; rendre(); }; });
+  ({ prix: vuePrix, session: vueSession, tableau: vueTableau, stock: vueStock })[onglet]();
+}
+const vue = () => document.getElementById('v');
+const msgs = () => `${erreur ? `<div class="err">${esc(erreur)}</div>` : ''}${info ? `<div class="ok">${esc(info)}</div>` : ''}`;
+
+async function connecter() {
+  const login = document.getElementById('u').value.trim(); const mdp = document.getElementById('p').value;
+  try { const d = await appel('login', { login, mdp }); jeton = d.token; garde('jana_m_jeton', jeton); moi = d.ok; acces = (await appel('mon_acces')).ok; erreur = ''; }
+  catch (e) { erreur = e.message; }
+  rendre();
+}
+
+// ---------- Caméra / lecteur de codes-barres ----------
+function arreterCamera() { if (flux) { flux.getTracks().forEach((t) => t.stop()); flux = null; } if (minuteur) { clearInterval(minuteur); minuteur = null; } }
+async function demarrerCamera(surCode) {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) { erreur = T('nonsup'); rendre(); return; }
+  try {
+    const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'code_39', 'qr_code'] });
+    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const v = document.getElementById('cam'); v.srcObject = flux; v.hidden = false; await v.play();
+    let dernier = ''; let t0 = 0;
+    minuteur = setInterval(async () => { try { const r = await det.detect(v); if (r[0] && (r[0].rawValue !== dernier || Date.now() - t0 > 2500)) { dernier = r[0].rawValue; t0 = Date.now(); surCode(dernier); } } catch { /* image non prête */ } }, 400);
+  } catch (e) { erreur = e.message; arreterCamera(); rendre(); }
+}
+
+// ---------- Lecteur de prix (tous) ----------
+function vuePrix() {
+  vue().innerHTML = `${msgs()}<div class="carte"><input id="c" inputmode="numeric" placeholder="${esc(T('scanner'))}" autofocus><button class="btn" id="ok">${esc(T('chercher'))}</button><button class="btn sec" id="cm">${esc(T('camera'))}</button><video id="cam" hidden playsinline muted></video></div><div id="r"></div>`;
+  const chercher = async (code) => {
+    const r = vue().querySelector('#r');
+    try {
+      const d = (await appel('prix', { code })).ok;
+      if (d.erreur) { r.innerHTML = `<div class="carte vide">${esc(d.erreur === 'Produit inconnu' ? T('inconnu') : d.erreur)}</div>`; return; }
+      r.innerHTML = d.type === 'carte' ? `<div class="carte"><div class="prix">${esc(d.points)}</div>${esc(T('pts'))}</div>`
+        : `<div class="carte"><b>${esc(nom(d))}</b><div class="prix">${fmt(d.prix_ttc)} <small>DA</small></div>${d.promo ? `<div class="err">${esc(d.promo.achetez)} + ${esc(d.promo.offert)}</div>` : ''}</div>`;
+    } catch (e) { r.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  };
+  const c = vue().querySelector('#c');
+  vue().querySelector('#ok').onclick = () => { if (c.value.trim()) { chercher(c.value.trim()); c.select(); } };
+  c.onkeydown = (e) => { if (e.key === 'Enter') vue().querySelector('#ok').click(); };
+  vue().querySelector('#cm').onclick = () => demarrerCamera((code) => { c.value = code; chercher(code); });
+}
+
+// ---------- Ma session (employé) ----------
+async function vueSession() {
+  vue().innerHTML = '…';
+  try {
+    const s = (await appel('pos_session')).ok;
+    if (!s) { vue().innerHTML = `<div class="carte vide">${esc(T('caisse_fermee'))}</div>`; return; }
+    const modes = Object.entries(s.par_mode || {}).map(([k, v]) => `<div class="ligne"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join('');
+    vue().innerHTML = `<div class="carte"><b>${esc(T('caisse_ouverte'))}</b> · ${esc(s.compte || '')}<small style="display:block;color:var(--doux)">${esc(String(s.ouvert_le || '').slice(0, 16))}</small></div>
+      <div class="grille"><div class="carte kpi"><small>${esc(T('tickets'))}</small><b>${esc(s.tickets)}</b></div><div class="carte kpi"><small>${esc(T('ca'))}</small><b>${fmt(s.ca_ttc)}</b></div>
+      <div class="carte kpi"><small>${esc(T('annul'))}</small><b>${esc(s.annulations)}</b></div><div class="carte kpi"><small>${esc(T('att'))}</small><b>${fmt(s.especes_attendues)}</b></div></div>
+      <h2>${esc(T('modes'))}</h2><div class="carte">${modes || '<div class="vide">—</div>'}</div>`;
+  } catch (e) { vue().innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+// ---------- Tableau de bord (gérant) ----------
+async function vueTableau() {
+  vue().innerHTML = '…';
+  try {
+    const d = (await appel('analyse_tableau')).ok; const k = d.kpi; const j = d.jours; const a = d.alertes || {}; const f = d.finances;
+    const v = (x) => (x === null || x === undefined ? '' : `<i class="${x >= 0 ? 'haut' : 'bas'}">${x >= 0 ? '▲' : '▼'} ${fmt(Math.abs(x))} %</i>`);
+    const al = [];
+    if (a.nb_ruptures) al.push([T('ruptures'), a.nb_ruptures]); if (a.stock_bas?.length) al.push([T('stock_bas'), a.stock_bas.length]);
+    if (a.ecarts_caisse?.length) al.push([T('ecarts'), a.ecarts_caisse.length]); if (a.commandes_retard?.length) al.push([T('retard'), a.commandes_retard.length]);
+    if (a.cheques?.echus) al.push([T('cheques'), a.cheques.echus]); if (a.controle?.echecs) al.push([T('controle'), a.controle.echecs]);
+    vue().innerHTML = `<div class="grille">
+      <div class="carte kpi"><small>${esc(T('aujourdhui'))}</small><b>${fmt(j.aujourdhui.ca)}</b><i>${esc(j.aujourdhui.tickets)} ${esc(T('tick'))}</i></div>
+      <div class="carte kpi"><small>${esc(T('semaine'))}</small><b>${fmt(j.semaine.ca)}</b><i>${esc(j.semaine.tickets)} ${esc(T('tick'))}</i></div></div>
+      <h2>${esc(T('periode'))}</h2><div class="grille">
+      <div class="carte kpi"><small>${esc(T('ca_j'))}</small><b>${fmt(k.ca)}</b>${v(k.var_ca)}</div>
+      <div class="carte kpi"><small>${esc(T('panier'))}</small><b>${fmt(k.panier)}</b>${v(k.var_panier)}</div>
+      ${d.marges ? `<div class="carte kpi"><small>${esc(T('marge'))}</small><b>${fmt(k.marge)}</b>${v(k.var_marge)}</div>` : ''}
+      <div class="carte kpi"><small>${esc(T('tick'))}</small><b>${esc(k.tickets)}</b>${v(k.var_tickets)}</div></div>
+      ${f ? `<h2>${esc(T('treso'))}</h2><div class="grille"><div class="carte kpi"><small>${esc(T('treso'))}</small><b>${fmt(f.tresorerie)}</b></div><div class="carte kpi"><small>${esc(T('creances'))}</small><b>${fmt(f.creances)}</b></div><div class="carte kpi"><small>${esc(T('dettes'))}</small><b>${fmt(f.dettes)}</b></div></div>` : ''}
+      <h2>${esc(T('alertes'))}</h2><div class="carte">${al.length ? al.map(([t, n]) => `<div class="ligne"><span>${esc(t)}</span><b class="bas">${esc(n)}</b></div>`).join('') : `<div class="vide">${esc(T('aucun'))}</div>`}</div>`;
+  } catch (e) { vue().innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+// ---------- Stock : à commander, ruptures, inventaire par scan ----------
+async function vueStock() {
+  const m = acces.modules || {}; const peutEcrire = acces.admin || m.stock === 'complet';
+  vue().innerHTML = `<div style="display:flex;gap:6px;margin-bottom:10px">${['acommander', 'rupt', 'inventaire'].map((k) => `<button class="btn ${k === sousOnglet ? '' : 'sec'}" style="margin:0" data-s="${k}">${esc(T(k))}</button>`).join('')}</div><div id="s">…</div>`;
+  vue().querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => { arreterCamera(); sousOnglet = b.dataset.s; erreur = ''; info = ''; vueStock(); }; });
+  const s = document.getElementById('s');
+  try {
+    if (sousOnglet === 'acommander') {
+      const r = (await appel('reappro_instance')).ok; const l = r.articles.filter((x) => x.etat === 'a_commander' || x.etat === 'sans_fournisseur');
+      s.innerHTML = l.length ? `<div class="carte">${l.map((x) => `<div class="ligne"><span>${esc(nom(x))}<small>${esc(x.code)} · ${esc(T('seuil'))} ${esc(x.seuil_alerte)}</small></span><b class="bas">${fmt(x.qte)}</b></div>`).join('')}</div>` : `<div class="carte vide">${esc(T('aucun'))}</div>`;
+    } else if (sousOnglet === 'rupt') {
+      const r = (await appel('rapport_stock_ruptures')).ok;
+      s.innerHTML = r.lignes.length ? `<div class="carte">${r.lignes.map((x) => `<div class="ligne"><span>${esc(nom(x))}<small>${esc(x.code)} · ${esc(T('seuil'))} ${esc(x.seuil)}</small></span><b class="bas">${fmt(x.stock)}</b></div>`).join('')}</div>` : `<div class="carte vide">${esc(T('aucun'))}</div>`;
+    } else await vueInventaire(s, peutEcrire);
+  } catch (e) { s.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+const ligneInv = (l) => `<div class="ligne"><span>${esc(nom(l))}<small>${esc(l.code)} · ${esc(T('theo'))} ${fmt(l.qte_theorique)}</small></span><b>${fmt(l.qte_comptee)}</b></div>`;
+async function vueInventaire(s, peutEcrire) {
+  const ouverts = (await appel('inventaires_liste')).ok.filter((i) => i.statut === 'ouvert');
+  inv = inv && ouverts.find((i) => i.id === inv) ? inv : (ouverts[0]?.id || null);
+  if (!inv) {
+    s.innerHTML = `${msgs()}${peutEcrire ? `<button class="btn" id="ouv">${esc(T('ouvrir_inv'))}</button>` : `<div class="carte vide">${esc(T('aucun'))}</div>`}`;
+    if (peutEcrire) s.querySelector('#ouv').onclick = async () => { try { inv = (await appel('inventaire_ouvrir', {})).ok.id; erreur = ''; } catch (e) { erreur = e.message; } vueStock(); };
+    return;
+  }
+  const d = (await appel('inventaire_lire', { id: inv })).ok;
+  s.innerHTML = `${msgs()}<div class="carte"><b>${esc(d.ref)}</b> · ${esc(T('comptes'))} : <span id="nb">${d.lignes.length}</span>
+    <input id="c" inputmode="numeric" placeholder="${esc(T('scanner'))}" style="margin-top:8px"><input id="q" type="number" step="any" value="1" placeholder="${esc(T('qte'))}" style="margin-top:6px">
+    <button class="btn" id="ok">${esc(T('compter'))}</button><button class="btn sec" id="cm">${esc(T('camera'))}</button><video id="cam" hidden playsinline muted></video><div id="dr"></div></div>
+    <div class="carte" id="liste">${d.lignes.slice(0, 40).map(ligneInv).join('') || '<div class="vide">—</div>'}</div>
+    ${peutEcrire ? `<label style="display:flex;gap:8px;align-items:center;margin:8px 2px"><input type="checkbox" id="nz" style="width:auto">${esc(T('non_comptes'))}</label><button class="btn sec" id="clo">${esc(T('cloturer'))}</button>` : ''}`;
+  const c = s.querySelector('#c'); const q = s.querySelector('#q');
+  const compter = async (code) => {
+    try { const r = (await appel('inventaire_compter', { id: inv, code, qte: Number(q.value || 1) })).ok; erreur = ''; info = `${nom(r)} : ${fmt(r.qte_comptee)}`; if (navigator.vibrate) navigator.vibrate(60); }
+    catch (e) { info = ''; erreur = e.message; }
+    if (flux) {   // caméra active : on ne met à jour que la liste et le message
+      try {
+        const x = (await appel('inventaire_lire', { id: inv })).ok;
+        s.querySelector('#liste').innerHTML = x.lignes.slice(0, 40).map(ligneInv).join(''); s.querySelector('#nb').textContent = x.lignes.length;
+        s.querySelector('#dr').innerHTML = erreur ? `<div class="err">${esc(erreur)}</div>` : `<div class="ok">${esc(info)}</div>`;
+      } catch { /* ignoré */ }
+    } else vueStock();
+  };
+  s.querySelector('#ok').onclick = () => { if (c.value.trim()) compter(c.value.trim()); };
+  c.onkeydown = (e) => { if (e.key === 'Enter') s.querySelector('#ok').click(); };
+  s.querySelector('#cm').onclick = () => demarrerCamera((code) => { c.value = code; compter(code); });
+  s.querySelector('#clo')?.addEventListener('click', async () => {
+    if (!confirm(T('conf_clot'))) return;
+    try { await appel('inventaire_cloturer', { id: inv, non_comptes_zero: s.querySelector('#nz').checked }); inv = null; erreur = ''; info = T('cloture_ok'); } catch (e) { erreur = e.message; }
+    arreterCamera(); vueStock();
+  });
+  if (!flux) c.focus();
+}
+
+(async () => {
+  if (jeton) { try { const s = (await appel('session')).ok; if (s) { moi = s; acces = (await appel('mon_acces')).ok; } } catch { moi = null; } }
+  rendre();
+})();
+</script>
+</body>
+</html>

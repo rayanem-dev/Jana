@@ -7,11 +7,14 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
+// Méthodes accessibles depuis l'application web (module « appweb ») : liste blanche, les droits de chaque profil s'appliquent en plus.
+const METHODES_APPWEB = new Set(['mon_acces', 'pos_session', 'analyse_tableau', 'rapport_stock_ruptures', 'rapport_peremptions', 'reappro_instance', 'articles_liste', 'depots_liste', 'inventaires_liste', 'inventaire_ouvrir', 'inventaire_compter', 'inventaire_lire', 'inventaire_cloturer']);
 const SECURITE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' };
 
 export function demarrerServeur({ api, identite = null, tls = null, version = null, installateur = null, port = 5174, host = '127.0.0.1', racine, dureeSession = 12 * 3600e3, essaisMax = 8, fenetreEssais = 5 * 60e3 }) {
   const sessions = new Map();   // jeton -> { user, poste, ip, debut, derniere }
   const echecs = new Map();     // ip -> [horodatages]
+  const sessionsWeb = new Map(); // application web : jeton -> { user, ip, derniere } (ne prend pas de place de poste)
   const prixAcces = new Map();  // ip -> [horodatages] (vérificateur de prix)
   const dist = racine ? path.resolve(racine) : null;
 
@@ -86,6 +89,43 @@ export function demarrerServeur({ api, identite = null, tls = null, version = nu
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITE, 'Cache-Control': 'no-store' });
       return fs.createReadStream(pf).pipe(res);
     }
+    // Application web (module « appweb », à activer dans Paramètres → Modules) : tableau de bord du gérant, session de l'employé, stock et lecteur de prix sur téléphone.
+    if (url.pathname === '/m' || url.pathname === '/m/' || url.pathname.startsWith('/m-api/')) {
+      if (!api._module_actif('appweb')) { res.writeHead(404, SECURITE); return res.end(); }
+      if (req.method === 'GET' && !url.pathname.startsWith('/m-api/')) {
+        const pf = dist && path.join(dist, 'm.html');
+        if (!pf || !fs.existsSync(pf)) { res.writeHead(404, SECURITE); return res.end('Page non construite.'); }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITE, 'Cache-Control': 'no-store' });
+        return fs.createReadStream(pf).pipe(res);
+      }
+      if (req.method !== 'POST') { res.writeHead(405, SECURITE); return res.end(); }
+      const methode = url.pathname.slice(7);
+      try {
+        const t0 = Date.now(); for (const [k, x] of sessionsWeb) if (t0 - x.derniere > dureeSession) sessionsWeb.delete(k);
+        const jeton = (req.headers.authorization || '').replace('Bearer ', '');
+        const args = await lireCorps(req);
+        if (methode === 'login') {
+          if (bloque(ip)) return envoyer(429, { erreur: 'Trop d\'essais : réessayez dans quelques minutes' });
+          let u;
+          try { u = api.login(args); } catch (e) { echecs.get(ip).push(Date.now()); throw e; }
+          const t = randomBytes(24).toString('hex');
+          sessionsWeb.set(t, { user: u, ip, derniere: Date.now() });
+          return envoyer(200, { ok: u, token: t });
+        }
+        if (methode === 'logout') { sessionsWeb.delete(jeton); return envoyer(200, { ok: true }); }
+        const s = sessionsWeb.get(jeton);
+        if (methode === 'session') { if (s) s.derniere = Date.now(); return envoyer(200, { ok: s ? s.user : null }); }
+        if (!s) return envoyer(401, { erreur: 'Non connecté' });
+        s.derniere = Date.now();
+        if (methode === 'prix') {   // lecteur de prix pour tout utilisateur connecté (lecture seule, sans stock ni coût)
+          const l = (prixAcces.get(ip) || []).filter((x) => t0 - x < 60e3); l.push(t0); prixAcces.set(ip, l);
+          if (l.length > 90) return envoyer(429, { erreur: 'Trop de requêtes' });
+          return envoyer(200, { ok: api._prix_public(args.code) });
+        }
+        if (!METHODES_APPWEB.has(methode) || typeof api[methode] !== 'function') return envoyer(404, { erreur: 'Méthode inconnue' });
+        return envoyer(200, { ok: api._exposer(methode, args, s.user) });
+      } catch (e) { return envoyer(400, { erreur: e.message }); }
+    }
     // Installateur de la nouvelle version, téléchargé par les postes depuis le serveur (empreinte vérifiée par le poste).
     if (req.method === 'GET' && url.pathname === '/api/installateur') {
       const inst = installateur ? installateur() : null;
@@ -107,7 +147,7 @@ export function demarrerServeur({ api, identite = null, tls = null, version = nu
     serveur.once('error', ko);
     serveur.listen(port, host, () => {
       const p = serveur.address().port;
-      ok({ port: p, host, sessions: () => sessions.size, postes: () => listePostes(), fermer: () => new Promise((f) => { serveur.closeAllConnections?.(); serveur.close(() => f()); }) });
+      ok({ port: p, host, sessions: () => sessions.size, sessionsWeb: () => sessionsWeb.size, postes: () => listePostes(), fermer: () => new Promise((f) => { serveur.closeAllConnections?.(); serveur.close(() => f()); }) });
     });
   });
 }

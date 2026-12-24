@@ -128,12 +128,12 @@ test('prix minimum (coût + marge) : contrôle, article négociable et droit « 
 test('modules : tout est actif par défaut, chaque module se désactive, réservé à l\'administrateur', () => {
   const { api, admin, user } = prepare();
   const m = api.modules_lire({}, admin);
-  assert.equal(m.actifs.length, m.tous.length);
+  assert.equal(m.actifs.length, m.tous.length - 1);
   const r = api.modules_ecrire({ modules: ['caisse', 'ventes', 'stock', 'lots', 'inconnu'] }, admin);
   assert.deepEqual([...r.actifs].sort(), ['caisse', 'lots', 'stock', 'ventes'], 'les modules inconnus sont ignorés');
   const v = user('v', 'ventes');
   assert.equal(api.modules_lire({}, v).actifs.includes('lots'), true, 'visible par tous les profils connectés');
   assert.equal(api.modules_lire({}, v).actifs.includes('series'), false);
-  assert.equal(api.modules_ecrire({ modules: '*' }, admin).actifs.length, m.tous.length);
+  assert.equal(api.modules_ecrire({ modules: '*' }, admin).actifs.length, m.tous.length - 1);
   assert.throws(() => api.modules_ecrire({ modules: [] }, user('v2', 'ventes')), /refusé/);
 });
