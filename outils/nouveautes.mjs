@@ -33,11 +33,12 @@ export const versionCourante = (pkgTexte) => ({ version: JSON.parse(pkgTexte).ve
 export const serialiser = (o) => `${JSON.stringify(o, null, 2)}\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const attendu = serialiser(construire(fs.readFileSync(CHANGELOG, 'utf8')));
+  const attendu = serialiser(construire(fs.readFileSync(CHANGELOG, 'utf8').replace(/\r\n/g, '\n')));
   const attenduV = serialiser(versionCourante(fs.readFileSync(path.join(racine, 'package.json'), 'utf8')));
   if (process.argv.includes('--verifier')) {
-    const actuel = fs.existsSync(SORTIE) ? fs.readFileSync(SORTIE, 'utf8') : '';
-    const actuelV = fs.existsSync(SORTIE_VERSION) ? fs.readFileSync(SORTIE_VERSION, 'utf8') : '';
+    const lu = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n') : '');
+    const actuel = lu(SORTIE);
+    const actuelV = lu(SORTIE_VERSION);
     if (actuel !== attendu || actuelV !== attenduV) { console.error('service/public/nouveautes.json ou version.json n\'est pas à jour : lancez « node outils/nouveautes.mjs ».'); process.exit(1); }
     console.log('nouveautes.json et version.json à jour');
   } else {

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { construire, serialiser } from '../outils/nouveautes.mjs';
 
-const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+// Sous Windows, git peut convertir les fins de ligne : on compare toujours en « \n ».
+const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('nouveautés de la vitrine : le fichier publié est généré depuis le journal des versions, sans détail technique', () => {
   const attendu = construire(lire('docs/CHANGELOG.md'));
